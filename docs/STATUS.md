@@ -9298,3 +9298,177 @@ handle DOM fiktif yang dibuat-buat.
 | Escape menutup menu | ya | ya |
 | Posisi panel vs trigger | 514 = 476 + 38 | 517 = 469 + 48 |
 | Overflow horizontal | tidak ada | tidak ada |
+
+## T-1.02 — Ketidakcocokan skill tugas dan anggota (R3)
+
+**Gejala yang dilaporkan.** Di halaman Matriks Rekomendasi, ketujuh tugas
+berstatus "Tidak dapat ditugaskan" dengan pesan "Belum ada anggota yang
+memenuhi kemampuan minimum". Tidak ada tugas yang punya penanggung jawab dan
+beban seluruh anggota tetap 0 jam, padahal lima anggota sudah mengisi skill dan
+minat.
+
+**Diagnosis dilakukan dengan mesin yang sebenarnya** (`globalAssign`,
+`checkR3`, `skillLevelFor`), bukan dengan menebak. Tiga percobaan berurutan:
+
+1. **Roster berlabel taksonomi.** Lima anggota × tiga skill yang ditulis persis
+   seperti `SKILL_TAXONOMY` ("Penulisan Akademik", "Pemrograman Backend", …)
+   menghasilkan pencocokan yang **benar**: R3 punya kandidat untuk ketujuh tugas
+   (`t1 [Rani,Dewi]`, `t2 [Budi,Eko]`, …), 5 dari 7 tugas mendapat pemilik, dan
+   dua sisanya gagal karena **R2** (batas 1,25 × beban ideal), bukan R3. Artinya
+   mesin skor, R1–R5, dan pembacaan level skill tidak rusak. Penyebabnya harus
+   ada di **label yang tersimpan**, bukan di mesin.
+
+2. **Label yang disarankan form profil.** Form profil anggota
+   (`app/p/[code]/members/[id]/member-profile-client.tsx` baris 439–446) adalah
+   input **teks bebas** dengan placeholder yang berbunyi literal
+   `"Contoh: Frontend, Python, Desain UI"`. Pengguna yang mengikuti saran itu
+   menyimpan "Frontend", "Python", "Desain UI", "Backend", "Testing",
+   "Machine Learning", "Data Science", "Riset", "Penulisan".
+
+3. **Normalisasi terhadap label-label itu.** `normalizeSkillName` hanya
+   menyeragamkan **ejaan** (`trim`, huruf kecil, `[\s_-]+` → spasi). Tidak ada
+   pemetaan makna, jadi:
+
+   | Label tersimpan | `normalizeSkillName` (sebelum) | Tag taksonomi |
+   |---|---|---|
+   | `Penulisan Akademik` | `penulisan akademik` | **cocok** |
+   | `Frontend` | `frontend` | tidak ada |
+   | `Backend` | `backend` | tidak ada |
+   | `Python` | `python` | tidak ada |
+   | `Desain UI` | `desain ui` | tidak ada |
+   | `Machine Learning` | `machine learning` | tidak ada |
+   | `Penulisan` | `penulisan` | tidak ada |
+   | `Riset` | `riset` | tidak ada |
+   | `Testing` | `testing` | tidak ada |
+
+**Penyebab pasti.** `skillLevelFor(member, tag)` mencari kunci
+`normalizeSkillName(tag)` di dalam peta skill anggota. Karena label tersimpan
+tidak pernah sama dengan tag, hasilnya **0 untuk setiap tag**, `checkR3` menolak
+**semua** anggota (`required_skills.some(skill => skillLevelFor(...) >= 3)` tidak
+pernah benar), pool kandidat kosong, dan setiap kartu memunculkan
+`r3_no_candidate` — persis pesan yang dilaporkan. Beban 0 jam adalah akibat
+langsung: tidak ada tugas yang dibagikan.
+
+**Reproduksi sebelum perbaikan** (lima anggota × tiga skill dengan label
+persis seperti yang disarankan form, tujuh tugas):
+
+```
+t1 req=["riset literatur","penulisan akademik"]      -> R3 pool = []
+t3 req=["penulisan akademik"]                        -> R3 pool = []
+t6 req=["pemrograman frontend","pemrograman backend"]-> R3 pool = []
+t7 req=["pengujian","data dan machine learning"]     -> R3 pool = []
+semua tugas tanpa pemilik: true      memberLoads: semua 0
+```
+
+**Perbaikan.** Satu berkas kode: `lib/scoring/rules.ts`. Yang ditambahkan adalah
+**kosakata**, bukan kelonggaran aturan:
+
+- `SKILL_ALIASES` — tabel `const` eksplisit (bukan panggilan AI, bukan
+  pencocokan fuzzy) yang memetakan frasa yang benar-benar diketik pengguna ke
+  tag taksonomi yang sudah ada: `frontend`/`back end` → `pemrograman frontend`,
+  `backend`/`python` → `pemrograman backend`, `machine learning`/`ml`/
+  `data science` → `data dan machine learning`, `desain ui`/`ui ux` →
+  `desain antarmuka`, `riset`/`literature review`/`tinjauan pustaka` →
+  `riset literatur`, `penulisan`/`academic writing` → `penulisan akademik`,
+  `system design`/`arsitektur` → `desain sistem`, `testing`/`qa` →
+  `pengujian`, `coordinator`/`project management` → `koordinasi`.
+- `SKILL_PREFIX_TAGS` + `MIN_PREFIX_LENGTH = 5` — pencocokan awalan **satu arah**
+  dan **hanya untuk pasangan yang didaftarkan** (`penulisan` → `penulisan
+  akademik`). Awalan harus lebih pendek dari tag, minimal 5 karakter, dan
+  dibandingkan eksplisit terhadap string awalan yang dideklarasikan. Salah ejaan
+  seperti `Penulisan Akademikx`, `Fronetnd`, atau `Javascript` tetap ditolak.
+- `resolveTaxonomyTag()` — urutan resolusi: tag persis → alias → awalan
+  terdaftar → `null`. `null` adalah hasil yang normal dan tetap dilaporkan ke
+  pengguna lewat `unmatchedSkillNames`.
+- `normalizeSkillName` kini mengembalikan `tag ?? key`, sehingga label yang
+  tidak dapat dipetakan **mempertahankan kunci ejaannya** dan tetap terlihat
+  sebagai label bermasalah.
+- `isTaxonomySkill` dan `unmatchedSkillNames` memakai resolver yang sama, jadi
+  peringatan di form profil dan mesin pembagian tugas akhirnya **sepakat**
+  tentang apa yang cocok.
+- **Penjaga cross-credit di `skillLevelFor`.** Karena alias memetakan banyak
+  label ke satu tag, satu kunci bisa berasal dari label yang memetakan dan label
+  yang tidak. Nilai untuk kunci seperti itu dianggap tidak diketahui (0) —
+  lebih baik mengatakan "tidak ada level" daripada mengkreditkan kemampuan yang
+  belum tentu dimiliki pengguna.
+- Catatan teknis: `resolveTaxonomyTag` memakai helper privat `spellingKey`,
+  **bukan** `normalizeSkillName`. Versi pertama memanggil yang kedua dan
+  menghasilkan `RangeError: Maximum call stack size exceeded`; sudah diperbaiki
+  dan diverifikasi.
+
+**Yang TIDAK berubah.** Ambang R3 tetap level **3**. R1–R5 tetap utuh dan tetap
+dievaluasi dengan urutan yang sama. Bobot dan rumus skor
+(`0.40K + 0.30S + 0.20C + 0.10M`, fallback `0.50S + 0.33C + 0.17M`) tidak
+disentuh. `SKILL_TAXONOMY` tetap **10 tag**. Tugas tanpa kandidat tetap tanpa
+penanggung jawab dan tetap menampilkan peringatan. Tidak ada data anggota atau
+tugas yang diubah, tidak ada perubahan DB/API, tidak ada redesign UI.
+Placeholder form **sengaja tidak diubah** (keputusan pengguna: `rules.ts` saja),
+sehingga pengguna baru masih bisa mengetik label di luar taksonomi — sekarang
+label semacam itu mendapat peringatan, bukan diam-diam menjadi S = 0.
+
+**Contoh sebelum dan sesudah pencocokan skill.** Anggota `Rani` menyimpan
+`"Penulisan": 5`, `"Riset": 4`, `"Presentasi": 3`; tugas `t1` mewajibkan
+`["riset literatur", "penulisan akademik"]`:
+
+| | Sebelum | Sesudah |
+|---|---|---|
+| `skillLevelFor(Rani, 'penulisan akademik')` | `0` | `5` |
+| `skillLevelFor(Rani, 'riset literatur')` | `0` | `4` |
+| `checkR3(t1, [Rani])` | `[]` | `['Rani']` |
+| Status kartu `t1` | "Tidak dapat ditugaskan" | dapat ditugaskan |
+
+**Reproduksi sesudah perbaikan** (skenario yang sama persis):
+
+```
+t1 req=["riset literatur","penulisan akademik"]      -> R3 pool = [Rani, Dewi]
+t2 req=["data dan machine learning","desain sistem"] -> R3 pool = [Budi, Eko]
+t3 req=["penulisan akademik"]                        -> R3 pool = [Rani, Dewi]
+t4 req=["penulisan akademik","presentasi"]           -> R3 pool = [Rani, Dewi]
+t5 req=["desain sistem"]                             -> R3 pool = [Budi, Eko]
+t6 req=["pemrograman frontend","pemrograman backend"]-> R3 pool = [Budi, Citra, Eko]
+t7 req=["pengujian","data dan machine learning"]     -> R3 pool = [Budi, Citra, Eko]
+unmatchedSkillNames tiap anggota: []
+pemilik: t6=m2, t1=m1, t2=m5, t3=m4, t7=m3
+beban anggota: tidak lagi 0
+```
+
+Dua tugas tetap tanpa pemilik, dan itu **benar**: peringatannya
+`r2_no_candidate` (batas 1,25 × beban ideal tercapai), bukan R3. Antrean uji
+"AI mengembalikan `requiredSkills`" juga diverifikasi: `['pemrograman frontend',
+'pemrograman backend']` dari AI dicocokkan ke label bebas `Frontend`/`Python`
+milik anggota dan pool R3 terisi dengan benar.
+
+**Berkas yang diubah (1 berkas kode + 3 berkas tes).**
+
+| Berkas | Perubahan |
+|---|---|
+| `lib/scoring/rules.ts` | `spellingKey`, `resolveTaxonomyTag`, `SKILL_ALIASES`, `SKILL_PREFIX_TAGS`, `normalizeSkillName`, penjaga cross-credit di `skillLevelFor`, `isTaxonomySkill`, `unmatchedSkillNames` |
+| `test/scoring/t-1-02-skill-matching.test.ts` | **Baru**, 30 tes regresi T-1.02 |
+| `test/validation/hardening-01-fase-1.test.ts` | 5 tes dibalik; jaminan aslinya dipertahankan (lihat catatan di bawah) |
+| `test/api/member-profile.test.ts` | 1 tes memakai label yang benar-benar tidak dapat dipetakan (`Javascript`), tetap menuntut 200 + peringatan + data tersimpan |
+
+Lima tes di `hardening-01-fase-1.test.ts` dulu **sengaja mengunci perilaku
+lama** bahwa "Python" dan "Frontend" tidak dikenali — yaitu perilaku yang
+menyebabkan tiket ini. Tes itu tidak dihapus dan tidak dilonggarkan; asersinya
+dibalik untuk menjaga jaminan yang sebenarnya penting: **dua tag berbeda tetap
+dua skill berbeda**, **salah ejaan tetap ditolak** (`Fronetnd`, `Pyton`,
+`Javascript`), dan **satu skill tidak pernah dikreditkan ke skill lain**
+(`Koordinasi` tidak pernah menjadi `presentasi`).
+
+**Hasil pengujian.**
+
+| Gerbang | Perintah | Hasil |
+|---|---|---|
+| Tes T-1.02 | `npx vitest run test/scoring/t-1-02-skill-matching.test.ts` | **30 lulus** |
+| Berkas tes yang disesuaikan | `npx vitest run test/validation/hardening-01-fase-1.test.ts test/api/member-profile.test.ts` | **44 lulus** |
+| TypeScript | `npx tsc --noEmit` | **exit 0** |
+| Lint | `npx eslint .` | **exit 0**, 0 error (31 warning lama, tidak ada dari berkas yang diubah) |
+| Full Tests | `npx vitest run` | **1152 lulus / 21 skip** (1173; 64 berkas lulus, 3 skip) — sebelumnya 1122 |
+| Build | `npm run build` | **exit 0** |
+
+**Kriteria selesai.** (1) Skill tugas dan anggota yang semantiknya sama kini
+dicocokkan lewat tag. (2) Anggota yang memenuhi R3 masuk kandidat. (3) Anggota
+di bawah level 3 tetap ditolak (`Testing: 2` → `checkR3` kosong). (4) Pembagian
+berjalan saat kandidat R1–R3 tersedia. (5) Tugas tanpa kandidat tetap tanpa
+pemilik dan tetap memperingatkan. (6) Seluruh tes terkait lulus dan seluruh
+gerbang hijau.

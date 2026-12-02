@@ -151,16 +151,35 @@ describe('FASE 1 — taksonomi dan normalisasi keterampilan', () => {
   });
 
   it('tidak menganggap dua skill berbeda sebagai sama hanya karena mirip', () => {
-    // Normalisasi menyamakan BENTUK, bukan MAKNA. Ini batas yang disengaja.
+    // Normalisasi menyamakan BENTUK dan alias yang didaftarkan eksplisit, bukan
+    // kemiripan bunyi. Dua tag berbeda tetap dua skill berbeda.
     expect(normalizeSkillName('pemrograman frontend')).not.toBe(normalizeSkillName('pemrograman backend'));
     expect(normalizeSkillName('desain sistem')).not.toBe(normalizeSkillName('desain antarmuka'));
-    expect(isTaxonomySkill('Python')).toBe(false);
-    expect(isTaxonomySkill('Frontend')).toBe(false);
+    /*
+     * T-1.02 mengubah dua asersi terakhir. Sebelumnya "Python" dan "Frontend"
+     * diharapkan TIDAK dikenali, dan itulah yang membuat seluruh tugas berstatus
+     * "Tidak dapat ditugaskan": form profil menyarankan label persis seperti itu
+     * di placeholder-nya. Sekarang keduanya alias resmi dari tag taksonomi, jadi
+     * yang dijaga bukan lagi "tidak dikenali" melainkan "dipetakan ke tag yang
+     * benar" — dan salah ejaan tetap ditolak.
+     */
+    expect(isTaxonomySkill('Python')).toBe(true);
+    expect(isTaxonomySkill('Frontend')).toBe(true);
+    expect(normalizeSkillName('Python')).toBe('pemrograman backend');
+    expect(normalizeSkillName('Frontend')).toBe('pemrograman frontend');
+    // Salah ejaan bukan alias: batas "mirip bukan berarti sama" tetap utuh.
+    expect(isTaxonomySkill('Fronetnd')).toBe(false);
+    expect(isTaxonomySkill('Pyton')).toBe(false);
   });
 
   it('melaporkan label yang tidak ada di taksonomi', () => {
-    const m = member({ Python: 5, Frontend: 4, 'penulisan akademik': 3 });
-    expect(unmatchedSkillNames(m).sort()).toEqual(['Frontend', 'Python']);
+    /*
+     * T-1.02: "Python" dan "Frontend" kini alias resmi, jadi keduanya TIDAK
+     * dilaporkan lagi. Yang dilaporkan adalah label yang benar-benar tidak dapat
+     * dijangkau mesin — salah ejaan, atau istilah di luar taksonomi.
+     */
+    const m = member({ Fronetnd: 5, 'Javascript': 4, 'penulisan akademik': 3 });
+    expect(unmatchedSkillNames(m).sort()).toEqual(['Fronetnd', 'Javascript']);
   });
 
   it('memberi level 0 untuk skill yang tidak dimiliki, tanpa mengarang level', () => {
@@ -178,10 +197,15 @@ describe('FASE 1 — skill duplikat tidak menyebabkan perhitungan ganda', () => 
      * Manual: "Frontend" level 2 dan "frontend" level 5 adalah satu skill.
      * Level tertinggi menang (5), bukan dijumlahkan (7, di luar rentang) dan
      * bukan dirata-ratakan (3,5).
+     *
+     * T-1.02: kedua label kini runtuh ke TAG-nya, bukan ke ejaannya, jadi kunci
+     * kanoniknya "pemrograman frontend". Jaminannya sendiri tidak berubah — satu
+     * skill, level tertinggi, tidak dijumlahkan.
      */
     const m = member({ Frontend: 2, frontend: 5 });
-    expect(canonicalSkills(m)).toEqual({ frontend: 5 });
+    expect(canonicalSkills(m)).toEqual({ 'pemrograman frontend': 5 });
     expect(skillLevelFor(m, 'frontend')).toBe(5);
+    expect(skillLevelFor(m, 'pemrograman frontend')).toBe(5);
   });
 
   it('tidak menjumlahkan dua label yang runtuh menjadi satu', () => {
@@ -274,14 +298,19 @@ describe('FASE 1 — H1-02: skill di luar taksonomi tetap disimpan, dengan perin
   });
 
   it('menghasilkan peringatan untuk label di luar taksonomi', () => {
+    /*
+     * T-1.02: "Python" dan "Frontend" sudah menjadi alias resmi, jadi keduanya
+     * TIDAK lagi diperingatkan. Yang diperingatkan adalah label yang benar-benar
+     * tidak dapat dijangkau mesin — salah ejaan dan istilah di luar taksonomi.
+     */
     const warnings = skillTaxonomyWarnings([
-      { skill_name: 'Python' },
-      { skill_name: 'Frontend' },
+      { skill_name: 'Fronetnd' },
+      { skill_name: 'Javascript' },
       { skill_name: 'penulisan akademik' },
     ]);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain('"Python"');
-    expect(warnings[0]).toContain('"Frontend"');
+    expect(warnings[0]).toContain('"Fronetnd"');
+    expect(warnings[0]).toContain('"Javascript"');
     // Label yang sah tidak disebut sebagai masalah.
     expect(warnings[0]).not.toContain('"penulisan akademik"');
     // Peringatan menyebutkan jalan keluarnya, bukan hanya kesalahannya.
@@ -301,9 +330,11 @@ describe('FASE 1 — H1-02: skill di luar taksonomi tetap disimpan, dengan perin
 
   it('tetap memberi peringatan walau komentar duplikat sudah ditolak lebih dulu', () => {
     // Nama yang sama muncul dua kali hanya disebut sekali di pesan.
-    const warnings = skillTaxonomyWarnings([{ skill_name: 'Python' }, { skill_name: 'PYTHON' }]);
+    // T-1.02: dipakai label yang memang tidak dapat dipetakan ("Javascript"),
+    // karena "Python" kini alias resmi dan tidak lagi diperingatkan.
+    const warnings = skillTaxonomyWarnings([{ skill_name: 'Javascript' }, { skill_name: 'JAVASCRIPT' }]);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0].match(/"Python"/g)).toHaveLength(1);
+    expect(warnings[0].match(/"Javascript"/g)).toHaveLength(1);
   });
 });
 

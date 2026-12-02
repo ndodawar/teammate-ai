@@ -154,19 +154,26 @@ describe('FR-03 Profil Anggota API', () => {
   });
 
   it('PUT: menyimpan skill di luar taksonomi dan mengembalikan peringatan', async () => {
+    /*
+     * T-1.02: label yang dipakai di sini dulu "Python", yang kini alias resmi
+     * dari "pemrograman backend" sehingga tidak lagi memicu peringatan. Jaminan
+     * yang diuji tetap sama: label yang TIDAK dapat dipetakan mesin tetap
+     * tersimpan (200) dan tetap disertai peringatan. "Javascript" dipakai karena
+     * memang tidak ada padanannya di taksonomi.
+     */
     const updatedData = {
       id: MEMBER_ID,
       name: 'Rani',
       capacity: 40,
       note: null,
-      skills: [{ id: 's3', skill_name: 'Python', skill_level: 5, interest_level: 5 }],
+      skills: [{ id: 's3', skill_name: 'Javascript', skill_level: 5, interest_level: 5 }],
     };
     mockClient = stubClient({ rpc: { data: updatedData, error: null } });
 
     const res = await putRequest({
       name: 'Rani',
       capacity: 40,
-      skills: [{ skill_name: 'Python', skill_level: 5, interest_level: 5 }],
+      skills: [{ skill_name: 'Javascript', skill_level: 5, interest_level: 5 }],
     });
 
     // H1-02 / K-1(b): penyimpanan tetap berhasil (200), bukan ditolak.
@@ -174,11 +181,11 @@ describe('FR-03 Profil Anggota API', () => {
     const json = await res.json();
     // Data profil tetap di akar respons, seperti sebelumnya.
     expect(json.name).toBe('Rani');
-    expect(json.skills[0].skill_name).toBe('Python');
+    expect(json.skills[0].skill_name).toBe('Javascript');
     // Dan peringatan ikut, tanpa membatalkan simpan.
     expect(Array.isArray(json.warnings)).toBe(true);
     expect(json.warnings).toHaveLength(1);
-    expect(json.warnings[0]).toContain('"Python"');
+    expect(json.warnings[0]).toContain('"Javascript"');
   });
 
   it('PUT: tidak mengirim field warnings ketika semua skill ada di taksonomi', async () => {
