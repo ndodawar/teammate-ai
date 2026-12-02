@@ -40,6 +40,15 @@ yarn-error.log*
 # vercel
 .vercel
 
+# QA screenshots (T-QA-*): produced by tools/qa/*.mjs, ~200MB of PNGs. They are
+# regenerable evidence, not source, so they stay out of the repository. The
+# scripts that make them ARE tracked.
+/.qa/
+
+# Supabase CLI scratch state (`supabase link`/`db push` bookkeeping). Machine
+# specific, never a source of truth.
+/supabase/.temp/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

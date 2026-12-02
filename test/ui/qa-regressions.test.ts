@@ -46,25 +46,33 @@ function flatCosine(tasks: Task[], members: Member[], value = 0.6) {
 }
 
 /*
- * Bug 1 (P1): the export wrote an R3 best-effort owner as an ordinary
+ * Bug 1 (P1): the export wrote an ineligible owner as an ordinary
  * "Penanggung Jawab". The engine marks that owner `isEligible: false`, and the
- * screen says "gugur R3", so the exported file contradicted the screen.
+ * screen says "gugur", so the exported file contradicted the screen.
  *
- * Scenario: nobody has the required skill at level 3, so R3 has no qualified
- * candidate and the engine assigns a best-effort owner. Enough tasks that R2
- * allows each of them to be placed.
+ * T-1.01: the R3 best-effort owner is gone, so the only way to get an
+ * assigned-but-ineligible owner is R5 — a locked task keeps its owner even when
+ * that owner fails the rules. That is a real, reachable state, and the export
+ * must still state the verdict for it.
  */
 describe('T-FINAL-QA-01: the export states the eligibility of the owner', () => {
   const members = [
     member('Ana', { pengujian: 2 }),
-    member('Budi', { pengujian: 1 }),
+    member('Budi', { pengujian: 5 }),
     member('Cici', { pengujian: 2 }),
-    member('Dodi', { pengujian: 1 }),
+    member('Dodi', { pengujian: 5 }),
   ];
   const tasks = [task('t1', 2), task('t2', 2), task('t3', 2), task('t4', 2)];
 
   function engineRun() {
-    return globalAssign(tasks, members, [], { cosineMap: flatCosine(tasks, members) });
+    /*
+     * Ana fails R3 (level 2) but her task is locked, so R5 keeps her as owner
+     * while `isEligible` stays false. The rest of the tasks are placed normally.
+     */
+    const locked = [{ taskId: 't1', primaryMemberId: 'Ana', isLocked: true, scores: {} }];
+    return globalAssign(tasks, members, locked, {
+      cosineMap: flatCosine(tasks, members),
+    });
   }
 
   /** Mirrors `buildExportRows` in result-client.tsx. */
@@ -97,19 +105,19 @@ describe('T-FINAL-QA-01: the export states the eligibility of the owner', () => 
     const assigned = result.assignments.filter((a) => a.primaryMemberId !== '');
     // Guard: if this stops holding the regression below would be vacuous.
     expect(assigned.length).toBeGreaterThan(0);
-    for (const a of assigned) {
-      expect(a.scores[a.primaryMemberId].isEligible).toBe(false);
-    }
+    const ineligible = assigned.filter((a) => !a.scores[a.primaryMemberId].isEligible);
+    expect(ineligible.length).toBeGreaterThan(0);
   });
 
   it('marks that owner "tidak layak" in the CSV instead of a plain name', () => {
     const csv = toCsv(exportRows(engineRun()));
     const lines = csv.split('\r\n');
     expect(lines[0]).toContain('"Kelayakan"');
-    // Every data row names an owner AND states the verdict.
-    for (const line of lines.slice(1)) {
-      expect(line).toContain('"tidak layak"');
-    }
+    // At least one data row names an owner AND states the "tidak layak" verdict;
+    // the eligible owners must not be labelled as failures.
+    const rows = lines.slice(1).filter((l) => l.trim() !== '');
+    expect(rows.some((l) => l.includes('"tidak layak"'))).toBe(true);
+    expect(rows.some((l) => l.includes('"layak"'))).toBe(true);
   });
 
   it('a fully eligible assignment exports "layak"', () => {
@@ -151,6 +159,7 @@ describe('T-FINAL-QA-01: the export states the eligibility of the owner', () => 
     });
     expect(text).toContain('TIDAK LAYAK');
     expect(text).toContain('CATATAN KELAYAKAN');
+    // The note names the rule that failed for the locked owner (R3).
     expect(text).toMatch(/belum memenuhi aturan \(R3\)/);
   });
 
@@ -221,15 +230,17 @@ describe('T-FINAL-QA-01: the task card marks an unqualified owner inline', () =>
 
   it('prints the label when the engine marked the owner ineligible', () => {
     const html = cardFor(false);
-    expect(html).toContain('Belum memenuhi aturan');
-    expect(html).toContain('bukan penugasan final');
+    // T-3.02: the card states the outcome as one short status, not a separate
+    // phrase. The meaning is unchanged: this name is a suggestion, not final.
+    expect(html).toContain('Perlu perhatian');
+    expect(html).not.toContain('Perlu penyesuaian');
   });
 
   it('prints no unqualified label when there is no owner at all', () => {
     const html = cardFor(null);
-    expect(html).not.toContain('Belum memenuhi aturan');
-    // T-UI-FINAL-01: the unassigned card states the outcome in user language.
-    expect(html).toContain('Belum dapat dibagikan');
+    expect(html).not.toContain('Perlu perhatian');
+    // T-3.02: the unassigned card states the outcome as one short status.
+    expect(html).toContain('Tidak dapat ditugaskan');
   });
 });
 

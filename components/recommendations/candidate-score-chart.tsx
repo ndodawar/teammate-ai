@@ -1,21 +1,24 @@
 'use client';
 
-import { motion } from 'framer-motion';
-import { usePrefersReducedMotion } from '@/lib/motion/use-reduced-motion';
-import { DURATION, EASE } from '@/lib/motion/tokens';
+import { RankBars, type RankRow } from './rank-bars';
 
 /**
  * Candidate score chart for one task (DESIGN.md §5.2, PRD FR-08/FR-09).
  *
  * Why a stacked bar per candidate rather than a separate chart per component:
  * the reader has one question, "who fits this task best, and why". A stacked bar
- * answers both at once, because the total height is the final score and the
+ * answers both at once, because the total length is the final score and the
  * segment split shows which component produced it. Four side-by-side charts
  * would answer "what is K for everyone" and leave the reader to add the columns
  * up by hand.
  *
  * The bar is horizontal so member names stay readable without rotation, and the
  * segment order is fixed (K, S, C, M) so two bars are always comparable.
+ *
+ * T-REDESIGN-02: the layout is now the rank-bars pattern (adapted from 21st.dev,
+ * MIT): rows sorted by score, each bar drawn from a shared zero, one leading row
+ * highlighted. The leader is the highest-scoring ELIGIBLE row — never simply the
+ * highest score — because an R1–R5 exclusion must not be dressed as a winner.
  *
  * Accessibility: the value of every segment is printed next to its bar in
  * `tabular-nums`, every bar carries an `aria-label` spelling out the whole
@@ -145,8 +148,6 @@ export function CandidateScoreChart({
   idealLoad?: number;
   capHours?: number;
 }) {
-  const reduced = usePrefersReducedMotion();
-
   if (rows.length === 0) {
     return (
       <p className="text-[11px] leading-relaxed text-muted">
@@ -155,179 +156,81 @@ export function CandidateScoreChart({
     );
   }
 
-  // Scale every bar against the largest total so the ranking is visible even
-  // when all scores sit below 50%. The printed value is always the real score,
-  // never the scaled one.
-  const maxTotal = Math.max(...rows.map((r) => r.total), 0.0001);
+  /*
+   * T-REDESIGN-02: the comparison is now a ranking (rank-bars adapted from
+   * 21st.dev), so it is sorted by score and one row leads.
+   *
+   * WHO LEADS — the important rule: the leader is the highest-scoring row that
+   * is also ELIGIBLE. Taking `rows[0]` after a naive sort would hand the accent
+   * highlight to a candidate excluded by R1–R5 whenever that candidate happens
+   * to score highest, and the page would be saying "this is the winner" about a
+   * row it has just marked "Tidak layak". The brief forbids that outright (§7).
+   *
+   * Sorting is presentation only: `rows` come from the engine already scored,
+   * and nothing here recomputes or re-ranks the assignment itself. Ties are
+   * broken by the engine's own order (primary first), which `sort` preserves
+   * because it is stable.
+   */
+  const ranked = [...rows].sort((a, b) => b.total - a.total);
+  const leaderId = ranked.find((r) => r.isEligible)?.memberId ?? null;
+
+  const rankRows: RankRow[] = ranked.map((row) => {
+    const status = candidateStatus(row);
+    const plain = candidateEligibilityPlain(status);
+    return {
+      id: row.memberId,
+      name: row.name,
+      // The reason only earns a line when the row is NOT simply "eligible but
+      // not the best" — that case is already obvious from the bar length.
+      sublabel: !row.isEligible || row.isPrimary || row.isAlternative 
+        ? `${plain.reason}${plain.code ? ` (${plain.code})` : ''}`
+        : undefined,
+      value: row.total,
+      segments: components.map((component) => ({
+        key: component.key,
+        label: component.label,
+        value: row[component.key],
+        color: component.color,
+      })),
+      role: plain.label,
+      roleColor: row.isEligible ? 'var(--ok)' : 'var(--warn)',
+      isLeader: row.memberId === leaderId,
+    };
+  });
 
   return (
-    <div className="space-y-3">
-      <table className="w-full border-collapse text-left">
-        <caption className="sr-only">
-          Perbandingan skor kandidat per komponen K, S, C, M. Nilai total adalah skor akhir
-          yang dipakai mesin, dan setiap komponen ditampilkan dengan bobot yang benar-benar
-          diterapkan.
-        </caption>
-        <thead>
-          <tr className="border-b border-line">
-            <th scope="col" className="pb-1.5 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted">
-              Anggota
-            </th>
-            <th scope="col" className="pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted">
-              Skor kecocokan
-            </th>
-            <th scope="col" className="pb-1.5 pl-2 text-right text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted">
-              Kelayakan
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const width = Math.max(0.02, row.total / maxTotal);
-            const status = candidateStatus(row);
-            const plain = candidateEligibilityPlain(status);
-            /*
-             * The spoken text carries the role in full, because the visible
-             * column is short by design. Without this the screen reader named the
-             * numbers and left out the verdict.
-             */
-            const ariaStatus = `${plain.label}${plain.code ? `, ${plain.code}` : ''}. ${plain.reason}`;
-
-            return (
-              <tr
-                key={row.memberId}
-                data-testid={`chart-row-${row.memberId}`}
-                className="border-b border-line/60 align-top last:border-b-0"
-              >
-                <th scope="row" className="w-[132px] py-2 pr-2 text-left align-top font-normal">
-                  <span className="block text-[13px] font-semibold leading-snug text-ink">{row.name}</span>
-                  {!row.isEligible && plain.reason && (
-                    <span className="mt-0.5 block text-[10.5px] leading-snug text-muted">
-                      {plain.reason}
-                    </span>
-                  )}
-                  {row.isEligible && status === 'candidate' && (
-                    <span className="mt-0.5 block text-[10.5px] leading-snug text-muted">
-                      {plain.reason}
-                    </span>
-                  )}
-                </th>
-                <td className="py-2 align-top">
-                  <div className="flex items-center gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div
-                        className="flex h-[12px] w-full overflow-hidden rounded-sm bg-line"
-                        role="img"
-                        aria-label={`${row.name}: ${ariaStatus} ${components
-                          .map((c) => `${c.label} ${Math.round(row[c.key] * 100)} persen`)
-                          .join(', ')}. Skor total ${Math.round(row.total * 100)} persen.`}
-                      >
-                        {/* One wrapper sets the total width; segments keep their
-                            real proportions inside it. */}
-                        {reduced ? (
-                          <div className="flex h-full origin-left" style={{ width: `${width * 100}%` }}>
-                            {components.map((component) => (
-                              <span
-                                key={component.key}
-                                className="block h-full"
-                                style={{
-                                  width: `${Math.max(0, Math.min(1, row[component.key])) * 100}%`,
-                                  backgroundColor: component.color,
-                                }}
-                              />
-                            ))}
-                          </div>
-                        ) : (
-                          <motion.div
-                            data-motion-reveal=""
-                            className="flex h-full origin-left"
-                            style={{ width: `${width * 100}%` }}
-                            initial={{ scaleX: 0 }}
-                            animate={{ scaleX: 1 }}
-                            transition={{ duration: DURATION.data, ease: EASE.out }}
-                          >
-                            {components.map((component) => (
-                              <span
-                                key={component.key}
-                                className="block h-full"
-                                style={{
-                                  width: `${Math.max(0, Math.min(1, row[component.key])) * 100}%`,
-                                  backgroundColor: component.color,
-                                }}
-                              />
-                            ))}
-                          </motion.div>
-                        )}
-                      </div>
-                      <p className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0 font-mono text-[10.5px] tabular-nums text-muted" data-numeric>
-                        {components.map((component) => (
-                          <span key={component.key}>
-                            <span style={{ color: component.color }}>{component.key}</span>{' '}
-                            {Math.round(row[component.key] * 100)}
-                          </span>
-                        ))}
-                      </p>
-                    </div>
-                    <span className="w-[42px] shrink-0 text-right font-mono text-[15px] font-bold tabular-nums text-ink" data-numeric>
-                      {Math.round(row.total * 100)}
-                      <span className="text-[10px] font-normal">%</span>
-                    </span>
-                  </div>
-                </td>
-                <td className="w-[112px] py-2 pl-2 text-right align-top">
-                  <span
-                    className={`inline-block rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-                      row.isEligible ? 'bg-ok-surface text-ok' : 'bg-warn-surface text-warn'
-                    }`}
-                  >
-                    <span aria-hidden="true" className="mr-1 font-mono">
-                      {row.isEligible ? '✓' : '×'}
-                    </span>
-                    {plain.label}
-                  </span>
-                  {plain.code && (
-                    <span className="mt-0.5 block font-mono text-[10px] text-fog">{plain.code}</span>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-
-      <div className="space-y-1.5 border-t border-line pt-2.5">
-        <ul className="flex flex-wrap gap-x-3.5 gap-y-1.5">
-          {components.map((component) => (
-            <li key={component.key} className="flex items-center gap-1">
-              <span
-                aria-hidden="true"
-                className="block h-[3px] w-3.5 rounded-full"
-                style={{ backgroundColor: component.color }}
-              />
-              <span className="text-[10.5px] text-muted">
-                <span className="font-mono font-bold" style={{ color: component.color }}>
-                  {component.key}
-                </span>{' '}
-                {component.label} · bobot {Math.round(component.weight * 100)}%
-              </span>
-            </li>
-          ))}
-        </ul>
-        <p className="text-[10.5px] leading-relaxed text-muted">
-          Panjang batang mengikuti skor akhir; potongannya adalah kontribusi tiap komponen.
-          {isFallback
-            ? ' Mode cadangan aktif: K tidak dihitung, sehingga bobot K 0%.'
-            : ' Skor = 0,40K + 0,30S + 0,20C + 0,10M.'}
-          {typeof capHours === 'number' && typeof idealLoad === 'number'
-            ? ` Batas beban ${capHours.toFixed(2)} jam (1,25 × beban ideal ${idealLoad.toFixed(2)} jam).`
-            : ''}
-        </p>
-        <p className="text-[10.5px] leading-relaxed text-muted">
-          Kelayakan ditentukan aturan, bukan oleh skor. Anggota berskor tinggi tetap tidak layak
-          bila melewati batas beban atau tidak memenuhi kemampuan minimum. Status ditandai dengan
-          teks, bukan hanya warna.
-        </p>
-      </div>
-    </div>
+    <RankBars
+      rows={rankRows}
+      caption={`Peringkat kandidat untuk tugas ini, diurutkan dari skor tertinggi. Nilai total adalah skor akhir yang dipakai mesin, dan setiap komponen ditampilkan dengan bobot yang benar-benar diterapkan. Baris pemimpin adalah kandidat layak dengan skor tertinggi, bukan sekadar skor tertinggi.`}
+      valueLabel="Skor kecocokan"
+      formatValue={(v) => `${Math.round(v * 100)}%`}
+      leaderLabel="Tertinggi"
+      legend={components.map((c) => ({
+        key: c.key,
+        label: c.label,
+        color: c.color,
+        weight: c.weight,
+      }))}
+      footnote={
+        <>
+          <p>
+            Panjang batang mengikuti skor akhir; potongannya adalah kontribusi tiap komponen.
+            {isFallback
+              ? ' Mode cadangan aktif: K tidak dihitung, sehingga bobot K 0%.'
+              : ' Skor = 0,40K + 0,30S + 0,20C + 0,10M.'}
+            {typeof capHours === 'number' && typeof idealLoad === 'number'
+              ? ` Batas beban ${capHours.toFixed(2)} jam (1,25 × beban ideal ${idealLoad.toFixed(2)} jam).`
+              : ''}
+          </p>
+          <p className="mt-1">
+            Kelayakan ditentukan aturan, bukan oleh skor. Anggota berskor tinggi tetap tidak layak
+            bila melewati batas beban atau tidak memenuhi kemampuan minimum. Penanda
+            &ldquo;Tertinggi&rdquo; diberikan kepada kandidat layak dengan skor tertinggi, sehingga
+            anggota yang gugur tidak pernah tampil sebagai pemenang. Status ditandai dengan teks,
+            bukan hanya warna.
+          </p>
+        </>
+      }
+    />
   );
 }

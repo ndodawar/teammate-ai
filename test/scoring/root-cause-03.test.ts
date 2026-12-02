@@ -248,8 +248,8 @@ describe('T-ROOT-CAUSE-03 — Fase 2: skill name mapping is the real R3 / S=0 de
       { id: 'm2', name: 'B', capacity: 40, skills: freeTextSkills({ 'Penulisan Akademik': 1 }) },
     ];
     expect(hasQualifiedMember(task, members)).toBe(false);
-    // Fallback pool is the whole roster, and eligibility is withheld.
-    expect(checkR3(task, members)).toHaveLength(2);
+    // T-1.01: the pool is empty, so neither member is offered as a candidate.
+    expect(checkR3(task, members)).toHaveLength(0);
     expect(computeSkillMatch(task, members[0])).toBeCloseTo(2 / 5, 10);
   });
 

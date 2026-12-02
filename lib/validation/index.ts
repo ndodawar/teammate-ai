@@ -97,6 +97,28 @@ export const memberProfileSchema = z.object({
     ),
 });
 
+/**
+ * T-6.09 — the project description the generator may use as context.
+ *
+ * The `projects.description` column exists (migration 001) but the creation form
+ * never collected it, so every project had NULL. Rather than leave the generator
+ * with a permanently empty input, the form now offers it as optional context.
+ *
+ * Capped at 600 characters: the description is pasted into a prompt, and an
+ * unbounded field is both a cost risk and a place for prompt-injection payloads.
+ * The generator also treats this text as DATA (see the prompt), not instructions.
+ */
+export const projectDescriptionSchema = z
+  .string()
+  .trim()
+  .max(600, 'Deskripsi proyek maksimal 600 karakter.')
+  .nullable()
+  .optional()
+  .transform((value) => {
+    const text = (value ?? '').trim();
+    return text === '' ? null : text;
+  });
+
 export const projectSchema = z.object({
   title: z.string().min(1).max(100),
   deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid format, expected YYYY-MM-DD').refine((val) => {
@@ -108,6 +130,53 @@ export const projectSchema = z.object({
       date.getUTCDate() === d
     );
   }, 'Invalid calendar date'),
+  /*
+   * T-6.09 — PRD 5.1 / 12, product decision: the project owner MAY describe the
+   * technologies the project uses, so task generation has real context instead of
+   * guessing from the title alone.
+   *
+   * Optional and nullable on purpose. `undefined`/`null` means "not specified",
+   * which the generator must not read as "no technologies" — otherwise a project
+   * whose owner skipped the field would silently lose its database and backend
+   * tasks. An explicitly empty array is also normalised to null for that reason.
+   *
+   * Bounded so a paste-bomb cannot reach the prompt: at most 12 labels of 40
+   * characters. Labels are trimmed, de-duplicated case-insensitively (the same
+   * label twice carries no information and would skew the prompt), and blanks
+   * dropped.
+   *
+   * The transform runs on a PREPROCESSED array: `z.array(...)` validates before
+   * `.transform()` can clean anything, so a stray empty string (which is what an
+   * unedited extra field produces) failed `.min(1)` and rejected the whole
+   * project. Cleaning inside the array's preprocessor — trim, drop blanks,
+   * de-dupe, then cap the count — means the only thing Zod validates is real
+   * labels, and the 12-item bound applies to what survives rather than to what
+   * was typed.
+   */
+  technologies: z
+    .preprocess((value) => {
+      if (value === undefined || value === null) return null;
+      if (!Array.isArray(value)) return value;
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const raw of value) {
+        if (typeof raw !== 'string') return value; // let Zod report the type error
+        const label = raw.trim();
+        if (!label) continue;
+        const key = label.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(label);
+      }
+      return out;
+    }, z.array(z.string().max(40, 'Nama teknologi maksimal 40 karakter.')).max(12, 'Maksimal 12 teknologi.').nullable())
+    .transform((value) => (value && value.length > 0 ? value : null)),
+  /*
+   * T-6.09 — the same optional project description, wired into the creation
+   * payload. Declared just above as `projectDescriptionSchema` so the two can
+   * never drift apart.
+   */
+  description: projectDescriptionSchema,
 });
 
 export const projectCodeSchema = z.string().regex(/^[0-9a-f]{24}$/, 'Invalid project code');

@@ -160,7 +160,7 @@ describe('FASE 3 — R3: minimal satu skill wajib level 3', () => {
     expect(checkR3(t, [m]).map((x) => x.id)).toEqual(['a']);
   });
 
-  it('S07/S22: tidak ada yang memenuhi -> saran terbaik + peringatan, tidak dianggap layak', () => {
+  it('S07/S22: tidak ada yang memenuhi -> peringatan, tanpa penanggung jawab (T-1.01)', () => {
     /*
      * Manual: 4 anggota semua level 2 (di bawah 3), 4 tugas x 2 jam = 8 jam.
      * Ideal = 8/4 = 2, batas = 2,5. Setiap tugas 2 jam <= 2,5, jadi R2 TIDAK
@@ -171,8 +171,9 @@ describe('FASE 3 — R3: minimal satu skill wajib level 3', () => {
      * batas 1,25, sehingga tugasnya mustahil dipasang dan yang teruji justru R2.
      * Aritmetika tes itu yang salah, bukan mesinnya.)
      *
-     * Sistem memberi saran terbaik (R3 fallback) tetapi anggota itu TIDAK boleh
-     * ditandai layak, dan level skill tidak dinaikkan.
+     * T-1.01: tidak ada fallback lagi. Karena R2 terpenuhi di sini, satu-satunya
+     * alasan tugas tidak punya penanggung jawab adalah R3 — jadi tes ini tetap
+     * menguji R3 sendirian, bukan campuran R3 + R2.
      */
     const members = [
       member('a', { skills: { [SKILL]: 2 } }),
@@ -185,17 +186,19 @@ describe('FASE 3 — R3: minimal satu skill wajib level 3', () => {
     expect(result.idealLoad).toBe(2);
 
     expect(result.warnings.some((w) => w.code === 'r3_no_candidate')).toBe(true);
-    // Semua tugas benar-benar terisi saran terbaik — membuktikan R2 terpenuhi
-    // sehingga yang tersisa hanya soal R3.
     for (const assignment of result.assignments) {
-      expect(assignment.primaryMemberId).not.toBe('');
-      // Tetapi tidak satu pun sel boleh dianggap layak.
+      // T-1.01: anggota di bawah level 3 tidak pernah menjadi penanggung jawab.
+      expect(assignment.primaryMemberId).toBe('');
+      expect(assignment.alternativeMemberId).toBeUndefined();
+      // Tidak satu pun sel boleh dianggap layak.
       for (const cell of Object.values(assignment.scores)) {
         expect(cell.isEligible).toBe(false);
         // S = 2/5 = 0,4: level tidak dinaikkan agar lolos R3.
         expect(cell.breakdown.S).toBeCloseTo(0.4, 10);
       }
     }
+    // Beban tidak bertambah karena tidak ada yang menerima tugas.
+    expect(Object.values(result.memberLoads).every((l) => l === 0)).toBe(true);
   });
 
   it('S11: anggota di bawah ambang tidak boleh menggantikan yang memenuhi hanya karena K lebih tinggi', () => {

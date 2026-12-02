@@ -90,27 +90,22 @@ export function checkR2(member: Member, task: Task, currentLoad: number, idealLo
 
 export function checkR3(task: Task, members: Member[]): Member[] {
   // R3: Jika ada anggota dengan minimal satu skill wajib berlevel 3 atau lebih, hanya anggota tersebut yang menjadi kandidat.
-  // Jika tidak ada, sistem tetap memberikan rekomendasi terbaik dengan peringatan.
-  const qualifiedMembers = members.filter(member => {
+  // T-1.01: jika TIDAK ADA yang memenuhi, pool kandidat KOSONG — anggota yang
+  // gagal R3 tidak pernah menjadi kandidat, dan tugas tidak mendapat
+  // penanggung jawab (peringatan r3_no_candidate yang menjelaskan sebabnya).
+  return members.filter(member => {
     if (task.required_skills.length === 0) return true;
     return task.required_skills.some(skill => skillLevelFor(member, skill) >= 3);
   });
-
-  if (qualifiedMembers.length > 0) {
-    return qualifiedMembers;
-  }
-  return members; // Fallback to all members with a warning
 }
 
 /**
- * T-6.09: true when the task actually has an R3-qualified member.
+ * True when the task actually has an R3-qualified member.
  *
- * `checkR3` returns the WHOLE roster when nobody qualifies, because PRD 8.2 R3
- * still asks for a best-effort recommendation. That fallback pool must never be
- * read as "everyone satisfies R3": the T-6.09 report was exactly that — a member
- * with no required skill at level >= 3 shown as a normal candidate. Callers use
- * this predicate to tell a satisfied R3 apart from the fallback, so eligibility
- * and the user-facing warning stay honest.
+ * T-1.01: `checkR3` now returns an EMPTY pool when nobody qualifies, so this
+ * predicate and that pool agree by construction. It is kept as the named check
+ * for "does this task have any R3 candidate at all", which the assignment loop
+ * uses to decide between ranking a pool and leaving the task unassigned.
  */
 export function hasQualifiedMember(task: Task, members: Member[]): boolean {
   if (task.required_skills.length === 0) return true;

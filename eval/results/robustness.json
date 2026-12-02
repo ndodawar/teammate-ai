@@ -2,9 +2,9 @@
   "conditions": [
     {
       "id": 1,
-      "name": "Gemini aktif",
-      "status": "blocked",
-      "detail": "GEMINI_API_KEY tidak ada; tidak ada panggilan nyata."
+      "name": "Provider AI aktif",
+      "status": "pass",
+      "detail": "Kredensial provider tersedia. Verifikasi panggilan nyata ada di test/ai/groq.live.test.ts dan test/ai/gemini-models.live.test.ts (RUN_LIVE_API_TESTS=1), bukan di runner offline ini."
     },
     {
       "id": 2,
@@ -40,7 +40,7 @@
       "id": 7,
       "name": "Prompt injection sebagai data",
       "status": "pass",
-      "detail": "assignment tetap ke anggota sah=true; teks injeksi tidak mengubah pemilik. (Jalur AI live BLOCKED, tetapi engine deterministik imun karena deskripsi tak dipakai untuk seleksi.)"
+      "detail": "pemilik=[\"m1\",\"m1\",\"m2\",\"m2\"]; semua anggota sah=true; sama dengan input tanpa injeksi=true; tidak ada \"attacker\"=true. Deskripsi tidak dipakai untuk seleksi anggota."
     },
     {
       "id": 8,

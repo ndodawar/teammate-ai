@@ -206,63 +206,34 @@ function PinnedTrack({
   visual: PinnedVisual;
   visualLabel: string;
 }) {
-  const trackRef = useRef<HTMLDivElement>(null);
-  const { scrollYProgress } = useScroll({
-    target: trackRef,
-    // `end end` finishes exactly when the track's bottom meets the viewport
-    // bottom, which is the same moment the sticky stage is released, so the
-    // final step gets its full turn instead of being cut off.
-    //
-    // `start start` would only become true once the track's top reached the
-    // viewport top. The track's top *is* the stage's resting position, one
-    // header below the viewport top, so that offset left the first step pinned
-    // at 0% until the reader had scrolled the gap away.
-    //
-    // `start end` (the track's top meeting the viewport *bottom*) is the other
-    // extreme, and it was worse: the whole entrance counted as progress, so the
-    // first step was already spent by the time the stage docked. `start 0.08`
-    // puts 0% on the frame where the stage has just docked under the bar, which
-    // is the frame the story begins.
-    offset: ['start 0.08', 'end end'],
-  });
-
+  const reduced = usePrefersReducedMotion();
   const [step, setStep] = useState(0);
 
-  // Only the step boundary writes state. Scroll position itself never does.
   useEffect(() => {
-    const unsubscribe = scrollYProgress.on('change', (value) => {
-      const next = stepAt(value, steps.length);
-      setStep((current) => (current === next ? current : next));
-    });
-    return unsubscribe;
-  }, [scrollYProgress, steps.length]);
-
-  const local = useTransform(scrollYProgress, (value) => {
-    if (!Number.isFinite(value)) return 0;
-    const scaled = Math.min(0.999999, Math.max(0, value)) * steps.length;
-    return scaled - Math.floor(scaled);
-  });
+    if (reduced) return;
+    const timer = setInterval(() => {
+      setStep((current) => (current + 1) % steps.length);
+    }, 1100);
+    return () => clearInterval(timer);
+  }, [reduced, steps.length]);
 
   return (
     <div
-      ref={trackRef}
+      ref={useRef<HTMLDivElement>(null)}
       className="pinned-track relative"
       style={{ height: `${steps.length * STAGE_FRACTION * 100}vh` }}
       data-pinned-track={id}
     >
       <div
-        className="pinned-stage sticky z-10"
+        className="pinned-stage sticky z-10 top-24"
         style={{ height: STAGE_H, minHeight: STAGE_H }}
       >
         <div className="mx-auto w-full max-w-[1240px] px-6 sm:px-8 lg:px-16">
           <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-14">
-            {/* The visual holds its place. It is the constant the text reads
-                against, which is the whole reason for pinning it. */}
             <div className="lg:col-span-7 lg:order-2" aria-label={visualLabel} role="img">
               <PinnedDiagram visual={visual} step={step} />
             </div>
 
-            {/* The steps cross-fade in place, so nothing below the fold moves. */}
             <div className="lg:col-span-5 lg:order-1">
               <ol className="pinned-steps space-y-1">
                 {steps.map((item, index) => {
@@ -290,7 +261,7 @@ function PinnedTrack({
                           <motion.div
                             initial={false}
                             animate={{ height: active ? 'auto' : 0, opacity: active ? 1 : 0 }}
-                            transition={{ duration: DURATION.layout, ease: EASE.out }}
+                            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
                             style={{ overflow: 'hidden' }}
                             aria-hidden={!active}
                           >
@@ -306,41 +277,27 @@ function PinnedTrack({
                 })}
               </ol>
 
-              {/* The progress indicator: one bar per step, filling with the
-                  real scroll position. It is the honest readout of where the
-                  reader is, not a decoration. */}
               <div className="mt-5 flex gap-1.5" aria-hidden="true">
-                {steps.map((item, index) => (
-                  <StepBar key={item.label} index={index} step={step} local={local} />
-                ))}
+                {steps.map((item, index) => {
+                  const active = index === step;
+                  const done = index < step;
+                  return (
+                    <span key={item.label} className="relative block h-[2px] flex-1 overflow-hidden rounded-full bg-line">
+                      <motion.span
+                        className="absolute inset-0 origin-left rounded-full bg-accent-strong"
+                        initial={false}
+                        animate={{ scaleX: done ? 1 : active ? 1 : 0 }}
+                        transition={{ duration: 0.6 }}
+                      />
+                    </span>
+                  );
+                })}
               </div>
             </div>
           </div>
         </div>
       </div>
     </div>
-  );
-}
-
-function StepBar({
-  index,
-  step,
-  local,
-}: {
-  index: number;
-  step: number;
-  local: MotionValue<number>;
-}) {
-  const scaleX = useTransform(local, (value) => (index < step ? 1 : index === step ? value : 0));
-
-  return (
-    <span className="relative block h-[2px] flex-1 overflow-hidden rounded-full bg-line">
-      <motion.span
-        className="absolute inset-0 origin-left rounded-full bg-accent-strong"
-        style={{ scaleX }}
-        data-numeric
-      />
-    </span>
   );
 }
 
@@ -509,7 +466,7 @@ function StackedSteps({
           >
             <span
               aria-hidden="true"
-              className="mt-1 font-mono text-[11px] tabular-nums text-fog"
+              className="mt-1 font-mono text-[11px] tabular-nums text-quiet"
               data-numeric
             >
               {String(index + 1).padStart(2, '0')}

@@ -46,11 +46,28 @@ export function WorkspaceShell({
     <div className="min-h-[100dvh] text-ink">
       <RadialSidebar items={buildRadialItems(code)} />
 
-      {/* One line of context, above the page. It is not a navigation: the hub is
-          the navigation. It states the project code and the current section so a
-          screenshot of this page is self-describing, and it is the only thing
-          the old 260px rail carried that a radial menu cannot. */}
-      <div className="workspace-context">
+      {/* T-REDESIGN-01: reserve the hub's gutter for the whole workspace.
+          The hub is `position: fixed`, 56px wide at 18px, so it covers the first
+          92px of the viewport at EVERY scroll position — including wherever a
+          heading happens to land. MEASURED: at 834x1112 the hub sat on top of the
+          "Daftar tugas" heading (hub 18..74 x 528..584, heading under it), while
+          390 / 1280 / 1440 were clear. The pages cannot fix this individually
+          because their main columns are `mx-auto`: centring moves content back
+          under the hub at some heights no matter what padding they add.
+
+          Reserving the gutter once, here, is the only fix that holds at every
+          viewport height, and it is why `.radial-safe` (which existed for this
+          but was never applied by any page) is applied at the wrapper instead.
+
+          Desktop-only: below 640px the hub docks top-right and the capsules
+          already clear it (see the mobile rules on .workspace-context-inner), so
+          the gutter would only eat the phone's width for no gain. */}
+      <div className="radial-workspace">
+        {/* One line of context, above the page. It is not a navigation: the hub is
+            the navigation. It states the project code and the current section so a
+            screenshot of this page is self-describing, and it is the only thing
+            the old 260px rail carried that a radial menu cannot. */}
+        <div className="workspace-context">
         <div className="workspace-context-inner">
           <nav aria-label="Breadcrumb" className="workspace-crumb">
             <ol>
@@ -74,6 +91,7 @@ export function WorkspaceShell({
       </div>
 
       {children}
+      </div>
     </div>
   );
 }

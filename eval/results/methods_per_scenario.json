@@ -2546,23 +2546,21 @@
     "seed": null,
     "repeat": 0,
     "assignments": {
-      "s02t1": "s02m1",
-      "s02t2": "s02m1",
-      "s02t3": "s02m1"
+      "s02t1": "s02m1"
     },
     "loads": {
-      "s02m1": 24,
+      "s02m1": 10,
       "s02m2": 0,
       "s02m3": 0
     },
     "idealLoad": 8,
     "metrics": {
       "skillCoverage": {
-        "satisfiedUnits": 3,
+        "satisfiedUnits": 1,
         "totalUnits": 3,
-        "coverage": 1,
-        "tasksFullyCovered": 3,
-        "tasksWithGap": 0,
+        "coverage": 0.3333333333333333,
+        "tasksFullyCovered": 1,
+        "tasksWithGap": 2,
         "unknownSkills": []
       },
       "loadBalance": {
@@ -2571,10 +2569,10 @@
           {
             "memberId": "s02m1",
             "name": "Dewa",
-            "load": 24,
+            "load": 10,
             "capacity": 40,
-            "deviation": 16,
-            "overR2": true
+            "deviation": 2,
+            "overR2": false
           },
           {
             "memberId": "s02m2",
@@ -2593,28 +2591,28 @@
             "overR2": false
           }
         ],
-        "stdDev": 11.3137,
-        "variance": 128,
-        "maxDeviationFromIdeal": 16,
-        "meanAbsDeviationFromIdeal": 10.6667,
-        "overR2Count": 1,
+        "stdDev": 4.714,
+        "variance": 22.2222,
+        "maxDeviationFromIdeal": 8,
+        "meanAbsDeviationFromIdeal": 6,
+        "overR2Count": 0,
         "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 3,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 1,
-        "meanInterest": 0.6667,
-        "fit": 0.8333
+        "meanSkillMatch": 0.3333,
+        "meanInterest": 0.3333,
+        "fit": 0.3333
       },
-      "manualChanges": 0
+      "manualChanges": 2
     }
   },
   {
@@ -5087,22 +5085,21 @@
     "seed": null,
     "repeat": 0,
     "assignments": {
-      "s03t1": "s03m2",
-      "s03t2": "s03m3"
+      "s03t2": "s03m2"
     },
     "loads": {
       "s03m1": 0,
-      "s03m2": 10,
-      "s03m3": 4
+      "s03m2": 4,
+      "s03m3": 0
     },
     "idealLoad": 4.666666666666667,
     "metrics": {
       "skillCoverage": {
-        "satisfiedUnits": 2,
+        "satisfiedUnits": 1,
         "totalUnits": 2,
-        "coverage": 1,
-        "tasksFullyCovered": 2,
-        "tasksWithGap": 0,
+        "coverage": 0.5,
+        "tasksFullyCovered": 1,
+        "tasksWithGap": 1,
         "unknownSkills": []
       },
       "loadBalance": {
@@ -5119,42 +5116,42 @@
           {
             "memberId": "s03m2",
             "name": "Hadi",
-            "load": 10,
-            "capacity": 40,
-            "deviation": 5.3333,
-            "overR2": true
-          },
-          {
-            "memberId": "s03m3",
-            "name": "Indah",
             "load": 4,
             "capacity": 40,
             "deviation": -0.6667,
             "overR2": false
+          },
+          {
+            "memberId": "s03m3",
+            "name": "Indah",
+            "load": 0,
+            "capacity": 40,
+            "deviation": -4.6667,
+            "overR2": false
           }
         ],
-        "stdDev": 4.1096,
-        "variance": 16.8889,
-        "maxDeviationFromIdeal": 5.3333,
-        "meanAbsDeviationFromIdeal": 3.5556,
-        "overR2Count": 1,
+        "stdDev": 1.8856,
+        "variance": 3.5556,
+        "maxDeviationFromIdeal": 4.6667,
+        "meanAbsDeviationFromIdeal": 3.3333,
+        "overR2Count": 0,
         "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 1,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 0.7,
-        "meanInterest": 0.5,
-        "fit": 0.6
+        "meanSkillMatch": 0.4,
+        "meanInterest": 0.25,
+        "fit": 0.325
       },
-      "manualChanges": 0
+      "manualChanges": 1
     }
   },
   {
@@ -7594,23 +7591,20 @@
     "method": "hybrid",
     "seed": null,
     "repeat": 0,
-    "assignments": {
-      "s04t1": "s04m1",
-      "s04t2": "s04m1"
-    },
+    "assignments": {},
     "loads": {
-      "s04m1": 22,
+      "s04m1": 0,
       "s04m2": 0,
       "s04m3": 0
     },
     "idealLoad": 7.333333333333333,
     "metrics": {
       "skillCoverage": {
-        "satisfiedUnits": 2,
+        "satisfiedUnits": 0,
         "totalUnits": 2,
-        "coverage": 1,
-        "tasksFullyCovered": 2,
-        "tasksWithGap": 0,
+        "coverage": 0,
+        "tasksFullyCovered": 0,
+        "tasksWithGap": 2,
         "unknownSkills": []
       },
       "loadBalance": {
@@ -7619,10 +7613,10 @@
           {
             "memberId": "s04m1",
             "name": "Joko",
-            "load": 22,
+            "load": 0,
             "capacity": 60,
-            "deviation": 14.6667,
-            "overR2": true
+            "deviation": -7.3333,
+            "overR2": false
           },
           {
             "memberId": "s04m2",
@@ -7641,28 +7635,28 @@
             "overR2": false
           }
         ],
-        "stdDev": 10.3709,
-        "variance": 107.5556,
-        "maxDeviationFromIdeal": 14.6667,
-        "meanAbsDeviationFromIdeal": 9.7778,
-        "overR2Count": 1,
+        "stdDev": 0,
+        "variance": 0,
+        "maxDeviationFromIdeal": 7.3333,
+        "meanAbsDeviationFromIdeal": 7.3333,
+        "overR2Count": 0,
         "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 2,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 0.8,
-        "meanInterest": 0.5,
-        "fit": 0.65
+        "meanSkillMatch": 0,
+        "meanInterest": 0,
+        "fit": 0
       },
-      "manualChanges": 0
+      "manualChanges": 2
     }
   },
   {
@@ -10102,22 +10096,20 @@
     "method": "hybrid",
     "seed": null,
     "repeat": 0,
-    "assignments": {
-      "s05t1": "s05m1"
-    },
+    "assignments": {},
     "loads": {
-      "s05m1": 6,
+      "s05m1": 0,
       "s05m2": 0,
       "s05m3": 0
     },
     "idealLoad": 2,
     "metrics": {
       "skillCoverage": {
-        "satisfiedUnits": 1,
+        "satisfiedUnits": 0,
         "totalUnits": 1,
-        "coverage": 1,
-        "tasksFullyCovered": 1,
-        "tasksWithGap": 0,
+        "coverage": 0,
+        "tasksFullyCovered": 0,
+        "tasksWithGap": 1,
         "unknownSkills": []
       },
       "loadBalance": {
@@ -10126,10 +10118,10 @@
           {
             "memberId": "s05m1",
             "name": "Mira",
-            "load": 6,
+            "load": 0,
             "capacity": 40,
-            "deviation": 4,
-            "overR2": true
+            "deviation": -2,
+            "overR2": false
           },
           {
             "memberId": "s05m2",
@@ -10148,28 +10140,28 @@
             "overR2": false
           }
         ],
-        "stdDev": 2.8284,
-        "variance": 8,
-        "maxDeviationFromIdeal": 4,
-        "meanAbsDeviationFromIdeal": 2.6667,
-        "overR2Count": 1,
+        "stdDev": 0,
+        "variance": 0,
+        "maxDeviationFromIdeal": 2,
+        "meanAbsDeviationFromIdeal": 2,
+        "overR2Count": 0,
         "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 1,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 0.8,
-        "meanInterest": 1,
-        "fit": 0.9
+        "meanSkillMatch": 0,
+        "meanInterest": 0,
+        "fit": 0
       },
-      "manualChanges": 0
+      "manualChanges": 1
     }
   },
   {
@@ -12577,11 +12569,9 @@
     "method": "hybrid",
     "seed": null,
     "repeat": 0,
-    "assignments": {
-      "s06t1": "s06m1"
-    },
+    "assignments": {},
     "loads": {
-      "s06m1": 6,
+      "s06m1": 0,
       "s06m2": 0
     },
     "idealLoad": 3,
@@ -12600,10 +12590,10 @@
           {
             "memberId": "s06m1",
             "name": "Putra",
-            "load": 6,
+            "load": 0,
             "capacity": 40,
-            "deviation": 3,
-            "overR2": true
+            "deviation": -3,
+            "overR2": false
           },
           {
             "memberId": "s06m2",
@@ -12614,28 +12604,28 @@
             "overR2": false
           }
         ],
-        "stdDev": 3,
-        "variance": 9,
+        "stdDev": 0,
+        "variance": 0,
         "maxDeviationFromIdeal": 3,
         "meanAbsDeviationFromIdeal": 3,
-        "overR2Count": 1,
+        "overR2Count": 0,
         "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 1,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
-        "r3NoCandidateTasks": 1,
+        "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
         "meanSkillMatch": 0,
-        "meanInterest": 0.5,
-        "fit": 0.25
+        "meanInterest": 0,
+        "fit": 0
       },
-      "manualChanges": 0
+      "manualChanges": 1
     }
   },
   {
@@ -14755,11 +14745,9 @@
     "method": "hybrid",
     "seed": null,
     "repeat": 0,
-    "assignments": {
-      "s07t1": "s07m1"
-    },
+    "assignments": {},
     "loads": {
-      "s07m1": 8,
+      "s07m1": 0,
       "s07m2": 0
     },
     "idealLoad": 4,
@@ -14778,10 +14766,10 @@
           {
             "memberId": "s07m1",
             "name": "Rani",
-            "load": 8,
+            "load": 0,
             "capacity": 40,
-            "deviation": 4,
-            "overR2": true
+            "deviation": -4,
+            "overR2": false
           },
           {
             "memberId": "s07m2",
@@ -14792,28 +14780,28 @@
             "overR2": false
           }
         ],
-        "stdDev": 4,
-        "variance": 16,
+        "stdDev": 0,
+        "variance": 0,
         "maxDeviationFromIdeal": 4,
         "meanAbsDeviationFromIdeal": 4,
-        "overR2Count": 1,
+        "overR2Count": 0,
         "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 1,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
-        "r3NoCandidateTasks": 1,
+        "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 0.4,
-        "meanInterest": 0.25,
-        "fit": 0.325
+        "meanSkillMatch": 0,
+        "meanInterest": 0,
+        "fit": 0
       },
-      "manualChanges": 0
+      "manualChanges": 1
     }
   },
   {
@@ -16933,21 +16921,19 @@
     "method": "hybrid",
     "seed": null,
     "repeat": 0,
-    "assignments": {
-      "s08t1": "s08m1"
-    },
+    "assignments": {},
     "loads": {
-      "s08m1": 10,
+      "s08m1": 0,
       "s08m2": 0
     },
     "idealLoad": 5,
     "metrics": {
       "skillCoverage": {
-        "satisfiedUnits": 1,
+        "satisfiedUnits": 0,
         "totalUnits": 1,
-        "coverage": 1,
-        "tasksFullyCovered": 1,
-        "tasksWithGap": 0,
+        "coverage": 0,
+        "tasksFullyCovered": 0,
+        "tasksWithGap": 1,
         "unknownSkills": []
       },
       "loadBalance": {
@@ -16956,10 +16942,10 @@
           {
             "memberId": "s08m1",
             "name": "Tono",
-            "load": 10,
+            "load": 0,
             "capacity": 4,
-            "deviation": 5,
-            "overR2": true
+            "deviation": -5,
+            "overR2": false
           },
           {
             "memberId": "s08m2",
@@ -16970,28 +16956,28 @@
             "overR2": false
           }
         ],
-        "stdDev": 5,
-        "variance": 25,
+        "stdDev": 0,
+        "variance": 0,
         "maxDeviationFromIdeal": 5,
         "meanAbsDeviationFromIdeal": 5,
-        "overR2Count": 1,
-        "overCapacityCount": 1,
+        "overR2Count": 0,
+        "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 1,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 0.8,
-        "meanInterest": 0.5,
-        "fit": 0.65
+        "meanSkillMatch": 0,
+        "meanInterest": 0,
+        "fit": 0
       },
-      "manualChanges": 0
+      "manualChanges": 1
     }
   },
   {
@@ -19118,7 +19104,7 @@
       "s09m1": 0,
       "s09m2": 6
     },
-    "idealLoad": 3,
+    "idealLoad": 6,
     "metrics": {
       "skillCoverage": {
         "satisfiedUnits": 1,
@@ -19129,14 +19115,14 @@
         "unknownSkills": []
       },
       "loadBalance": {
-        "idealLoad": 3,
+        "idealLoad": 6,
         "loads": [
           {
             "memberId": "s09m1",
             "name": "Vino",
             "load": 0,
             "capacity": 0,
-            "deviation": -3,
+            "deviation": -6,
             "overR2": false
           },
           {
@@ -19144,22 +19130,22 @@
             "name": "Wati",
             "load": 6,
             "capacity": 40,
-            "deviation": 3,
-            "overR2": true
+            "deviation": 0,
+            "overR2": false
           }
         ],
         "stdDev": 3,
         "variance": 9,
-        "maxDeviationFromIdeal": 3,
+        "maxDeviationFromIdeal": 6,
         "meanAbsDeviationFromIdeal": 3,
-        "overR2Count": 1,
+        "overR2Count": 0,
         "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
         "r4SingleOwner": true,
         "r1Violations": 0,
-        "r2FinalViolations": 1,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
@@ -21289,22 +21275,20 @@
     "method": "hybrid",
     "seed": null,
     "repeat": 0,
-    "assignments": {
-      "s10t1": "s10m1"
-    },
+    "assignments": {},
     "loads": {
-      "s10m1": 30,
+      "s10m1": 0,
       "s10m2": 0,
       "s10m3": 0
     },
     "idealLoad": 10,
     "metrics": {
       "skillCoverage": {
-        "satisfiedUnits": 1,
+        "satisfiedUnits": 0,
         "totalUnits": 1,
-        "coverage": 1,
-        "tasksFullyCovered": 1,
-        "tasksWithGap": 0,
+        "coverage": 0,
+        "tasksFullyCovered": 0,
+        "tasksWithGap": 1,
         "unknownSkills": []
       },
       "loadBalance": {
@@ -21313,10 +21297,10 @@
           {
             "memberId": "s10m1",
             "name": "Xena",
-            "load": 30,
+            "load": 0,
             "capacity": 20,
-            "deviation": 20,
-            "overR2": true
+            "deviation": -10,
+            "overR2": false
           },
           {
             "memberId": "s10m2",
@@ -21335,28 +21319,28 @@
             "overR2": false
           }
         ],
-        "stdDev": 14.1421,
-        "variance": 200,
-        "maxDeviationFromIdeal": 20,
-        "meanAbsDeviationFromIdeal": 13.3333,
-        "overR2Count": 1,
-        "overCapacityCount": 1,
+        "stdDev": 0,
+        "variance": 0,
+        "maxDeviationFromIdeal": 10,
+        "meanAbsDeviationFromIdeal": 10,
+        "overR2Count": 0,
+        "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 1,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 0.8,
-        "meanInterest": 0.5,
-        "fit": 0.65
+        "meanSkillMatch": 0,
+        "meanInterest": 0,
+        "fit": 0
       },
-      "manualChanges": 0
+      "manualChanges": 1
     }
   },
   {
@@ -23764,19 +23748,17 @@
     "method": "hybrid",
     "seed": null,
     "repeat": 0,
-    "assignments": {
-      "s11t1": "s11m1"
-    },
+    "assignments": {},
     "loads": {
-      "s11m1": 8,
+      "s11m1": 0,
       "s11m2": 0
     },
     "idealLoad": 4,
     "metrics": {
       "skillCoverage": {
-        "satisfiedUnits": 2,
+        "satisfiedUnits": 0,
         "totalUnits": 3,
-        "coverage": 0.6666666666666666,
+        "coverage": 0,
         "tasksFullyCovered": 0,
         "tasksWithGap": 1,
         "unknownSkills": []
@@ -23787,10 +23769,10 @@
           {
             "memberId": "s11m1",
             "name": "Ani",
-            "load": 8,
+            "load": 0,
             "capacity": 40,
-            "deviation": 4,
-            "overR2": true
+            "deviation": -4,
+            "overR2": false
           },
           {
             "memberId": "s11m2",
@@ -23801,28 +23783,28 @@
             "overR2": false
           }
         ],
-        "stdDev": 4,
-        "variance": 16,
+        "stdDev": 0,
+        "variance": 0,
         "maxDeviationFromIdeal": 4,
         "meanAbsDeviationFromIdeal": 4,
-        "overR2Count": 1,
+        "overR2Count": 0,
         "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 1,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 0.5333,
-        "meanInterest": 0.5,
-        "fit": 0.5167
+        "meanSkillMatch": 0,
+        "meanInterest": 0,
+        "fit": 0
       },
-      "manualChanges": 0
+      "manualChanges": 1
     }
   },
   {
@@ -25943,22 +25925,20 @@
     "seed": null,
     "repeat": 0,
     "assignments": {
-      "s12t1": "s12m1",
-      "s12t2": "s12m1",
-      "s12t3": "s12m1"
+      "s12t1": "s12m1"
     },
     "loads": {
-      "s12m1": 24,
+      "s12m1": 10,
       "s12m2": 0
     },
     "idealLoad": 12,
     "metrics": {
       "skillCoverage": {
-        "satisfiedUnits": 3,
+        "satisfiedUnits": 1,
         "totalUnits": 3,
-        "coverage": 1,
-        "tasksFullyCovered": 3,
-        "tasksWithGap": 0,
+        "coverage": 0.3333333333333333,
+        "tasksFullyCovered": 1,
+        "tasksWithGap": 2,
         "unknownSkills": []
       },
       "loadBalance": {
@@ -25967,10 +25947,10 @@
           {
             "memberId": "s12m1",
             "name": "Candra",
-            "load": 24,
+            "load": 10,
             "capacity": 40,
-            "deviation": 12,
-            "overR2": true
+            "deviation": -2,
+            "overR2": false
           },
           {
             "memberId": "s12m2",
@@ -25981,28 +25961,28 @@
             "overR2": false
           }
         ],
-        "stdDev": 12,
-        "variance": 144,
+        "stdDev": 5,
+        "variance": 25,
         "maxDeviationFromIdeal": 12,
-        "meanAbsDeviationFromIdeal": 12,
-        "overR2Count": 1,
+        "meanAbsDeviationFromIdeal": 7,
+        "overR2Count": 0,
         "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 3,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 1,
-        "meanInterest": 0.5,
-        "fit": 0.75
+        "meanSkillMatch": 0.3333,
+        "meanInterest": 0.1667,
+        "fit": 0.25
       },
-      "manualChanges": 0
+      "manualChanges": 2
     }
   },
   {
@@ -32938,21 +32918,19 @@
     "method": "hybrid",
     "seed": null,
     "repeat": 0,
-    "assignments": {
-      "s15t1": "s15m1"
-    },
+    "assignments": {},
     "loads": {
-      "s15m1": 8,
+      "s15m1": 0,
       "s15m2": 0
     },
     "idealLoad": 4,
     "metrics": {
       "skillCoverage": {
-        "satisfiedUnits": 1,
+        "satisfiedUnits": 0,
         "totalUnits": 1,
-        "coverage": 1,
-        "tasksFullyCovered": 1,
-        "tasksWithGap": 0,
+        "coverage": 0,
+        "tasksFullyCovered": 0,
+        "tasksWithGap": 1,
         "unknownSkills": []
       },
       "loadBalance": {
@@ -32961,10 +32939,10 @@
           {
             "memberId": "s15m1",
             "name": "Juwita",
-            "load": 8,
+            "load": 0,
             "capacity": 5,
-            "deviation": 4,
-            "overR2": true
+            "deviation": -4,
+            "overR2": false
           },
           {
             "memberId": "s15m2",
@@ -32975,28 +32953,28 @@
             "overR2": false
           }
         ],
-        "stdDev": 4,
-        "variance": 16,
+        "stdDev": 0,
+        "variance": 0,
         "maxDeviationFromIdeal": 4,
         "meanAbsDeviationFromIdeal": 4,
-        "overR2Count": 1,
-        "overCapacityCount": 1,
+        "overR2Count": 0,
+        "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 1,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 1,
-        "meanInterest": 1,
-        "fit": 1
+        "meanSkillMatch": 0,
+        "meanInterest": 0,
+        "fit": 0
       },
-      "manualChanges": 0
+      "manualChanges": 1
     }
   },
   {
@@ -35116,19 +35094,17 @@
     "method": "hybrid",
     "seed": null,
     "repeat": 0,
-    "assignments": {
-      "s16t1": "s16m2"
-    },
+    "assignments": {},
     "loads": {
       "s16m1": 0,
-      "s16m2": 7
+      "s16m2": 0
     },
     "idealLoad": 3.5,
     "metrics": {
       "skillCoverage": {
-        "satisfiedUnits": 1,
+        "satisfiedUnits": 0,
         "totalUnits": 2,
-        "coverage": 0.5,
+        "coverage": 0,
         "tasksFullyCovered": 0,
         "tasksWithGap": 1,
         "unknownSkills": []
@@ -35147,34 +35123,34 @@
           {
             "memberId": "s16m2",
             "name": "Made",
-            "load": 7,
+            "load": 0,
             "capacity": 40,
-            "deviation": 3.5,
-            "overR2": true
+            "deviation": -3.5,
+            "overR2": false
           }
         ],
-        "stdDev": 3.5,
-        "variance": 12.25,
+        "stdDev": 0,
+        "variance": 0,
         "maxDeviationFromIdeal": 3.5,
         "meanAbsDeviationFromIdeal": 3.5,
-        "overR2Count": 1,
+        "overR2Count": 0,
         "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 1,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 0.3,
-        "meanInterest": 0.5,
-        "fit": 0.4
+        "meanSkillMatch": 0,
+        "meanInterest": 0,
+        "fit": 0
       },
-      "manualChanges": 0
+      "manualChanges": 1
     }
   },
   {
@@ -37294,21 +37270,19 @@
     "method": "hybrid",
     "seed": null,
     "repeat": 0,
-    "assignments": {
-      "s17t1": "s17m1"
-    },
+    "assignments": {},
     "loads": {
-      "s17m1": 5,
+      "s17m1": 0,
       "s17m2": 0
     },
     "idealLoad": 2.5,
     "metrics": {
       "skillCoverage": {
-        "satisfiedUnits": 1,
+        "satisfiedUnits": 0,
         "totalUnits": 1,
-        "coverage": 1,
-        "tasksFullyCovered": 1,
-        "tasksWithGap": 0,
+        "coverage": 0,
+        "tasksFullyCovered": 0,
+        "tasksWithGap": 1,
         "unknownSkills": []
       },
       "loadBalance": {
@@ -37317,10 +37291,10 @@
           {
             "memberId": "s17m1",
             "name": "Nanda",
-            "load": 5,
+            "load": 0,
             "capacity": 6,
-            "deviation": 2.5,
-            "overR2": true
+            "deviation": -2.5,
+            "overR2": false
           },
           {
             "memberId": "s17m2",
@@ -37331,28 +37305,28 @@
             "overR2": false
           }
         ],
-        "stdDev": 2.5,
-        "variance": 6.25,
+        "stdDev": 0,
+        "variance": 0,
         "maxDeviationFromIdeal": 2.5,
         "meanAbsDeviationFromIdeal": 2.5,
-        "overR2Count": 1,
+        "overR2Count": 0,
         "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 1,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 0.8,
-        "meanInterest": 1,
-        "fit": 0.9
+        "meanSkillMatch": 0,
+        "meanInterest": 0,
+        "fit": 0
       },
-      "manualChanges": 0
+      "manualChanges": 1
     }
   },
   {
@@ -39473,21 +39447,20 @@
     "seed": null,
     "repeat": 0,
     "assignments": {
-      "s18t1": "s18m1",
-      "s18t2": "s18m1"
+      "s18t1": "s18m1"
     },
     "loads": {
-      "s18m1": 26,
+      "s18m1": 14,
       "s18m2": 0
     },
     "idealLoad": 13,
     "metrics": {
       "skillCoverage": {
-        "satisfiedUnits": 2,
+        "satisfiedUnits": 1,
         "totalUnits": 2,
-        "coverage": 1,
-        "tasksFullyCovered": 2,
-        "tasksWithGap": 0,
+        "coverage": 0.5,
+        "tasksFullyCovered": 1,
+        "tasksWithGap": 1,
         "unknownSkills": []
       },
       "loadBalance": {
@@ -39496,10 +39469,10 @@
           {
             "memberId": "s18m1",
             "name": "Putri",
-            "load": 26,
+            "load": 14,
             "capacity": 30,
-            "deviation": 13,
-            "overR2": true
+            "deviation": 1,
+            "overR2": false
           },
           {
             "memberId": "s18m2",
@@ -39510,28 +39483,28 @@
             "overR2": false
           }
         ],
-        "stdDev": 13,
-        "variance": 169,
+        "stdDev": 7,
+        "variance": 49,
         "maxDeviationFromIdeal": 13,
-        "meanAbsDeviationFromIdeal": 13,
-        "overR2Count": 1,
+        "meanAbsDeviationFromIdeal": 7,
+        "overR2Count": 0,
         "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 2,
+        "r2FinalViolations": 0,
         "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 1,
-        "meanInterest": 0.5,
-        "fit": 0.75
+        "meanSkillMatch": 0.5,
+        "meanInterest": 0.25,
+        "fit": 0.375
       },
-      "manualChanges": 0
+      "manualChanges": 1
     }
   },
   {
@@ -41683,14 +41656,12 @@
     "method": "hybrid",
     "seed": null,
     "repeat": 0,
-    "assignments": {
-      "s19t1": "s19m2"
-    },
+    "assignments": {},
     "loads": {
       "s19m1": 0,
-      "s19m2": 6
+      "s19m2": 0
     },
-    "idealLoad": 3,
+    "idealLoad": 6,
     "metrics": {
       "skillCoverage": {
         "satisfiedUnits": 0,
@@ -41701,45 +41672,45 @@
         "unknownSkills": []
       },
       "loadBalance": {
-        "idealLoad": 3,
+        "idealLoad": 6,
         "loads": [
           {
             "memberId": "s19m1",
             "name": "Riko",
             "load": 0,
             "capacity": 0,
-            "deviation": -3,
+            "deviation": -6,
             "overR2": false
           },
           {
             "memberId": "s19m2",
             "name": "Sari",
-            "load": 6,
+            "load": 0,
             "capacity": 40,
-            "deviation": 3,
-            "overR2": true
+            "deviation": -6,
+            "overR2": false
           }
         ],
-        "stdDev": 3,
-        "variance": 9,
-        "maxDeviationFromIdeal": 3,
-        "meanAbsDeviationFromIdeal": 3,
-        "overR2Count": 1,
+        "stdDev": 0,
+        "variance": 0,
+        "maxDeviationFromIdeal": 6,
+        "meanAbsDeviationFromIdeal": 6,
+        "overR2Count": 0,
         "overCapacityCount": 0,
         "zeroCapacityAssigned": 0
       },
       "hardRules": {
-        "r4SingleOwner": true,
+        "r4SingleOwner": false,
         "r1Violations": 0,
-        "r2FinalViolations": 1,
-        "r3Violations": 1,
+        "r2FinalViolations": 0,
+        "r3Violations": 0,
         "r3NoCandidateTasks": 0,
         "lockedTasks": 0
       },
       "fit": {
-        "meanSkillMatch": 0.4,
-        "meanInterest": 0.5,
-        "fit": 0.45
+        "meanSkillMatch": 0,
+        "meanInterest": 0,
+        "fit": 0
       },
       "manualChanges": 1
     }

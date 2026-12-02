@@ -203,7 +203,24 @@ export async function explainAssignments(options: ExplainOptions): Promise<Assig
         ],
         response_format: { type: 'json_object' },
         temperature: 0.2,
-        max_tokens: 1024,
+        /*
+         * 1024 was too small once a group has a realistic number of tasks.
+         *
+         * Measured on `openai/gpt-oss-20b` (the configured GROQ_MODEL_TEXT): the
+         * same 15-item explanation request returns
+         *   HTTP 400 json_validate_failed  at max_tokens 1024
+         *   HTTP 200                        at max_tokens 2048
+         * and a 4-member × 15-task run (the NFR-04 shape) failed end-to-end for
+         * exactly this reason. The model spends a hidden `reasoning` budget
+         * before it emits `content`, so the cap must cover reasoning PLUS one
+         * sentence per target; at 1024 the completion was truncated to an empty
+         * JSON body.
+         *
+         * This is a provider limit, not a product rule: the 3-call cap
+         * (NFR-06 / MAX_GEMINI_CALLS_PER_PROCESS) is untouched, and a failure
+         * here still degrades to the deterministic template as FR-13 requires.
+         */
+        max_tokens: 2048,
       });
 
     const response = run

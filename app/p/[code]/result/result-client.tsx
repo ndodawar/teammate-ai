@@ -47,8 +47,11 @@ import {
   candidateStatus,
   candidateStatusLabel,
 } from '@/components/recommendations/candidate-score-chart';
+import { LoadDistributionChart } from '@/components/recommendations/load-distribution-chart';
+import { AllocationRing, allocationBreakdown } from '@/components/recommendations/allocation-ring';
 import { DURATION, EASE } from '@/lib/motion/tokens';
 import { WorkspaceShell } from '@/components/ui/workspace-shell';
+import { ShareProjectLink } from '@/components/ui/share-project-link';
 import { Button, Chip, Eyebrow } from '@/components/ui/primitives';
 
 /*
@@ -839,7 +842,7 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
 
   if (error) {
     return (
-      <WorkspaceShell code={resolvedCode}>
+      <WorkspaceShell code={resolvedCode} actions={<ShareProjectLink code={resolvedCode} />}>
         <main className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6">
           <div role="alert" className="space-y-2 rounded-xl bg-danger-surface p-4 shadow-[inset_0_0_0_1px_var(--danger)]">
             <p className="text-[13px] font-semibold text-danger">{error}</p>
@@ -866,7 +869,13 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
 
   if (rows.length === 0 || members.length === 0) {
     return (
-      <WorkspaceShell code={resolvedCode}>
+      <WorkspaceShell
+        code={resolvedCode}
+        /* T-6.07: an empty project is precisely when the leader still needs to
+           invite people, so the share control is reachable here too — this early
+           return used to render the shell with no actions at all. */
+        actions={<ShareProjectLink code={resolvedCode} />}
+      >
         <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-12 sm:px-6">
           <h1 className="display text-[clamp(1.5rem,3vw,1.9rem)] text-ink">
             {tasks.length === 0 ? 'Belum ada tugas untuk dibagi' : 'Belum ada anggota untuk menerima tugas'}
@@ -1021,7 +1030,7 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
           tone: 'warn',
           headline: `${r3Warnings.length} tugas belum punya anggota dengan kemampuan minimum`,
           detail:
-            'Belum ada anggota dengan kemampuan minimum yang dibutuhkan tugas ini. Sistem tetap menampilkan saran terbaik yang tersedia, tetapi anggota itu belum memenuhi aturan sehingga bukan penugasan final.',
+            'Belum ada anggota yang memenuhi kemampuan minimum untuk tugas ini. Sistem tetap memberikan rekomendasi sementara, tetapi kecocokan perlu dicek ulang sebelum ditetapkan.',
           hint: 'Naikkan level kemampuan anggota yang relevan pada halaman Anggota, atau periksa kembali kemampuan yang diminta tugas ini.',
         });
       }
@@ -1140,6 +1149,14 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
 
   const capHours = currentResult.idealLoad * WORKLOAD_CAP_MULTIPLIER;
 
+  /*
+   * T-MATRIX-VISUAL-01 TAHAP 2C. The ring must not use `summary.assigned`,
+   * because that counts an R3-fallback owner as placed. `taskCardStatus` is the
+   * same function the cards use, so the ring, the cards and the export can never
+   * disagree about what counts as final.
+   */
+  const allocation = allocationBreakdown(taskCards);
+
   const changedNow = new Set(rowChanges.map((c) => c.taskId));
   const previewAssignment = preview ? resultFor(preview.taskId, displayed) : null;
   const previewTask = preview ? taskById.get(preview.taskId) : undefined;
@@ -1153,6 +1170,7 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
         code={resolvedCode}
         actions={
           <>
+            <ShareProjectLink code={resolvedCode} />
             {isFallback && (
               <span className="hidden items-center gap-1 rounded-full bg-warn-surface px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-warn shadow-[inset_0_0_0_1px_var(--warn)] sm:inline-flex">
                 <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warn" />
@@ -1200,7 +1218,7 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
           5.5rem clears the hub (18 + 56 + 18) with room to spare. Below `lg` the
           dropdown keeps its default padding: the mobile hub sits above the flow
           at the top-right with a downward fan, so it needs no gutter. */}
-      <main className="mx-auto flex w-full max-w-[1500px] flex-1 flex-col gap-4 px-3 py-4 sm:px-5 lg:flex-row lg:gap-5 lg:pl-[5.5rem]">
+      <main className="mx-auto flex w-full max-w-[1500px] flex-1 flex-col gap-4 px-3 py-4 sm:px-5 lg:flex-row lg:gap-5">
         {/* Instruments: weights + workload + mode.
             T-5.11: the sticky offset was a hard-coded 64px from before the nav
             redesign, so the panel docked 64px down regardless of what chrome sat
@@ -1212,7 +1230,7 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
           className="w-full shrink-0 space-y-3 lg:sticky lg:top-3 lg:max-h-[calc(100dvh-24px)] lg:w-[304px] lg:overflow-y-auto thin-scroll"
           aria-label="Panel bobot dan beban"
         >
-          <section className="glass-solid rounded-[var(--radius-card)] p-4">
+          <section className="surface-card glass-rim rounded-[var(--radius-card)] p-4">
             <header className="flex items-baseline justify-between gap-2 border-b border-line pb-2.5">
               <h2 className="heading text-[13.5px] text-ink">
                 Bobot komponen
@@ -1305,7 +1323,7 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
             )}
           </section>
 
-          <section className="glass-solid rounded-[var(--radius-card)] p-4">
+          <section className="surface-card glass-rim rounded-[var(--radius-card)] p-4">
             <header className="flex items-baseline justify-between gap-2 border-b border-line pb-2.5">
               <h2 className="heading text-[13.5px] text-ink">
                 Beban anggota
@@ -1336,7 +1354,7 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
             </p>
           </section>
 
-          <section className="glass-solid rounded-[var(--radius-card)] p-4">
+          <section className="surface-card glass-rim rounded-[var(--radius-card)] p-4">
             <h2 className="heading text-[13.5px] text-ink">Status proses</h2>
             <dl className="mt-2 space-y-1 text-[11px]">
               <div className="flex justify-between gap-2">
@@ -1405,6 +1423,18 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
                 </Chip>
               )}
             </div>
+          </div>
+
+          {/*
+            T-MATRIX-VISUAL-01 TAHAP 3. The ring sits in the hero because the
+            first question is "how much is actually settled". It is deliberately
+            a companion to the heading, not a replacement: the title, the
+            description and the chips keep their place and size, and the ring is
+            capped in width so the hero does not grow into a dashboard banner.
+            It collapses under the heading on narrow screens.
+          */}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-[var(--radius-card)] bg-card px-4 py-3 shadow-[inset_0_0_0_1px_var(--line)]">
+            <AllocationRing breakdown={allocation} className="min-w-0" />
           </div>
 
           {/* T-UI-MATRIX-01 point 1: the four counts and the two load figures a
@@ -1498,9 +1528,13 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
                   }`}
                 >
                   {tab.label}
-                  <span className={`font-mono text-[10px] tabular-nums ${active ? 'text-paper/70' : 'text-muted'}`} data-numeric>
+                  <span
+                    className={`font-mono text-[10px] tabular-nums ${active ? 'text-paper/85' : 'text-muted'}`}
+                    data-numeric
+                  >
                     {tab.hint}
                   </span>
+
                 </button>
               );
             })}
@@ -1509,8 +1543,35 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
           {/* ---- View: ringkasan hasil (default) ---- */}
           {view === 'ringkasan' && (
             <div id="view-ringkasan" role="tabpanel" aria-labelledby="tab-ringkasan" className="mt-3 space-y-3">
+              {/*
+                T-MATRIX-VISUAL-01 TAHAP 2A. The distribution chart answers "how
+                does the team sit against the ideal and the R2 ceiling". It reads
+                the same `currentResult.memberLoads` and `idealLoad` the rows
+                below read, so a slider change, an owner change or an undo
+                updates both in the same render — one source, no second formula.
+
+                TAHAP 4: wrapped in the project's own RevealGroup, which reveals
+                on enter via IntersectionObserver/ScrollTrigger and emits no
+                `opacity: 0` in SSR markup — so the chart is present and readable
+                if motion never runs.
+              */}
+              <RevealGroup className="space-y-0">
+                <RevealItem>
+                  <LoadDistributionChart
+                    data={members.map((member) => ({
+                      id: member.id,
+                      name: member.name,
+                      load: currentResult.memberLoads[member.id] ?? 0,
+                      capacity: member.capacity,
+                    }))}
+                    idealLoad={currentResult.idealLoad}
+                    capHours={capHours}
+                  />
+                </RevealItem>
+              </RevealGroup>
+
               {/* Point 8: every member's load, against the R2 cap, on this view. */}
-              <section className="glass-solid rounded-[var(--radius-card)] p-4 sm:p-5" data-testid="member-load-summary">
+              <section className="surface-card glass-rim rounded-[var(--radius-card)] p-4 sm:p-5" data-testid="member-load-summary">
                 <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-line pb-2">
                   <h2 className="heading text-[14px] text-ink">Beban anggota</h2>
                   <span className="font-mono text-[11px] tabular-nums text-muted" data-numeric>
@@ -1601,7 +1662,7 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
                 folded away. The code stays visible so a reader can map each
                 sentence back to the PRD.
               */}
-              <details className="glass-solid rounded-[var(--radius-card)] px-4 py-3 sm:px-5">
+              <details className="surface-card glass-rim rounded-[var(--radius-card)] px-4 py-3 sm:px-5">
                 <summary className="cursor-pointer text-[13px] font-medium text-ink">
                   Aturan yang dipakai sistem (R1–R5)
                 </summary>
@@ -1618,6 +1679,122 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
               </details>
             </div>
           )}
+
+          {/*
+            T-FIX-R2-02 point 3: "Pecah tugas".
+            The user picks how the hours are divided; nothing is divided for
+            them. The total must match the parent effort exactly or the split is
+            refused, because changing the total would change the workload every
+            score is built on. This reuses the existing task POST, so no
+            hierarchy was added to the schema or the engine.
+          */}
+          {splitParentId && taskById.get(splitParentId) && (() => {
+            const parent = taskById.get(splitParentId)!;
+            const validation = validateSplit(splitRows, parent.estimated_hours);
+            return (
+              <section
+                data-testid="split-panel"
+                className="mt-2 rounded-[var(--radius-card)] bg-card p-4 shadow-[inset_0_0_0_1px_var(--line)]"
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2">
+                  <h2 className="heading text-[14px] text-ink">Pecah tugas: {parent.title}</h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSplitParentId(null);
+                      setSplitError(null);
+                    }}
+                    className="rounded-full px-2 py-0.5 text-[11px] text-muted transition-colors duration-200 hover:bg-mist hover:text-ink"
+                  >
+                    Tutup
+                  </button>
+                </div>
+
+                <p className="pt-2 text-[11.5px] leading-relaxed text-muted">
+                  Estimasi tugas induk <span className="font-mono tabular-nums text-ink" data-numeric>{parent.estimated_hours} jam</span>.
+                  Tentukan sendiri pembagian jamnya. Total semua bagian harus tepat{' '}
+                  {parent.estimated_hours} jam; sistem tidak menambah atau mengurangi jam untuk Anda.
+                  Setiap bagian disimpan sebagai tugas biasa dengan judul, deskripsi, dan skill yang
+                  sama seperti induk. Setelah semua bagian tersimpan, tugas induk dihapus agar jamnya
+                  tidak terhitung dua kali, lalu setiap bagian dinilai ulang terhadap R2 dan R3.
+                </p>
+
+                <ul className="space-y-1.5 pt-2">
+                  {splitRows.map((row, index) => (
+                    <li key={index} className="flex items-center gap-2">
+                      <span className="w-16 shrink-0 text-[11.5px] text-muted">Bagian {index + 1}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={parent.estimated_hours - 1}
+                        step={1}
+                        value={row.hours}
+                        aria-label={`Estimasi jam bagian ${index + 1}`}
+                        aria-invalid={validation.rowErrors[index] ? true : undefined}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setSplitRows((prev) =>
+                            prev.map((r, i) => (i === index ? { hours: value } : r))
+                          );
+                          setSplitError(null);
+                        }}
+                        className="h-8 w-24 rounded-lg bg-card px-2 font-mono text-[12px] tabular-nums text-ink shadow-[inset_0_0_0_1px_var(--line-strong)] focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                        data-numeric
+                      />
+                      <span className="text-[11px] text-muted">jam</span>
+                      {validation.rowErrors[index] && (
+                        <span className="text-[11px] text-danger">{validation.rowErrors[index]}</span>
+                      )}
+                      {splitRows.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() => setSplitRows((prev) => prev.filter((_, i) => i !== index))}
+                          className="rounded-full px-2 py-0.5 text-[11px] text-muted hover:bg-mist hover:text-ink"
+                        >
+                          Hapus bagian
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+
+                <p className="pt-2 font-mono text-[11px] tabular-nums text-muted" data-numeric>
+                  Total {validation.total} jam ·{' '}
+                  {validation.remaining === 0
+                    ? 'sama dengan estimasi induk'
+                    : validation.remaining > 0
+                      ? `kurang ${validation.remaining} jam dari induk`
+                      : `lebih ${Math.abs(validation.remaining)} jam dari induk`}
+                </p>
+
+                {splitError && (
+                  <p role="alert" className="pt-1 text-[11.5px] font-medium text-danger">
+                    {splitError}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSplitRows((prev) => [...prev, { hours: '' }])}
+                  >
+                    Tambah bagian
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="solid"
+                    size="sm"
+                    disabled={!validation.ok || splitSubmitting}
+                    onClick={submitSplit}
+                  >
+                    {splitSubmitting ? 'Membuat subtugas…' : 'Buat subtugas'}
+                  </Button>
+                </div>
+              </section>
+            );
+          })()}
 
           {/* ---- View: matriks lengkap ---- */}
           {view === 'matriks' && (
@@ -1721,7 +1898,7 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
               and the whole page scrolls sideways on a 390px viewport. */}
           <motion.div
             data-motion-reveal=""
-            className="glass-solid relative overflow-x-auto rounded-[var(--radius-card)] thin-scroll"
+            className="surface-card glass-rim relative overflow-x-auto rounded-[var(--radius-card)] thin-scroll"
             initial={reduced ? false : { opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: reduced ? 0 : DURATION.reveal, ease: EASE.out, delay: reduced ? 0 : 0.08 }}
@@ -1899,7 +2076,7 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
                                   ? 'border-[var(--accent)] bg-accent-tint text-ink'
                                   : score?.isEligible
                                     ? 'border-transparent text-ink hover:bg-accent-tint/60'
-                                    : 'border-transparent text-fog hover:bg-mist'
+                                    : 'border-transparent text-quiet hover:bg-mist'
                               } ${isFocused ? 'outline outline-2 -outline-offset-2 outline-[var(--accent)]' : ''}`}
                               title={`${member.name}: K ${Math.round(b.K * 100)} · S ${Math.round(b.S * 100)} · C ${Math.round(b.C * 100)} · M ${Math.round(b.M * 100)}`}
                             >
@@ -2239,121 +2416,6 @@ export function ResultClient({ params }: { params: Promise<{ code: string }> }) 
             </section>
           )}
 
-          {/*
-            T-FIX-R2-02 point 3: "Pecah tugas".
-            The user picks how the hours are divided; nothing is divided for
-            them. The total must match the parent effort exactly or the split is
-            refused, because changing the total would change the workload every
-            score is built on. This reuses the existing task POST, so no
-            hierarchy was added to the schema or the engine.
-          */}
-          {splitParentId && taskById.get(splitParentId) && (() => {
-            const parent = taskById.get(splitParentId)!;
-            const validation = validateSplit(splitRows, parent.estimated_hours);
-            return (
-              <section
-                data-testid="split-panel"
-                className="mt-2 rounded-[var(--radius-card)] bg-card p-4 shadow-[inset_0_0_0_1px_var(--line)]"
-              >
-                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2">
-                  <h2 className="heading text-[14px] text-ink">Pecah tugas: {parent.title}</h2>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSplitParentId(null);
-                      setSplitError(null);
-                    }}
-                    className="rounded-full px-2 py-0.5 text-[11px] text-muted transition-colors duration-200 hover:bg-mist hover:text-ink"
-                  >
-                    Tutup
-                  </button>
-                </div>
-
-                <p className="pt-2 text-[11.5px] leading-relaxed text-muted">
-                  Estimasi tugas induk <span className="font-mono tabular-nums text-ink" data-numeric>{parent.estimated_hours} jam</span>.
-                  Tentukan sendiri pembagian jamnya. Total semua bagian harus tepat{' '}
-                  {parent.estimated_hours} jam; sistem tidak menambah atau mengurangi jam untuk Anda.
-                  Setiap bagian disimpan sebagai tugas biasa dengan judul, deskripsi, dan skill yang
-                  sama seperti induk. Setelah semua bagian tersimpan, tugas induk dihapus agar jamnya
-                  tidak terhitung dua kali, lalu setiap bagian dinilai ulang terhadap R2 dan R3.
-                </p>
-
-                <ul className="space-y-1.5 pt-2">
-                  {splitRows.map((row, index) => (
-                    <li key={index} className="flex items-center gap-2">
-                      <span className="w-16 shrink-0 text-[11.5px] text-muted">Bagian {index + 1}</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={parent.estimated_hours - 1}
-                        step={1}
-                        value={row.hours}
-                        aria-label={`Estimasi jam bagian ${index + 1}`}
-                        aria-invalid={validation.rowErrors[index] ? true : undefined}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setSplitRows((prev) =>
-                            prev.map((r, i) => (i === index ? { hours: value } : r))
-                          );
-                          setSplitError(null);
-                        }}
-                        className="h-8 w-24 rounded-lg bg-card px-2 font-mono text-[12px] tabular-nums text-ink shadow-[inset_0_0_0_1px_var(--line-strong)] focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-                        data-numeric
-                      />
-                      <span className="text-[11px] text-muted">jam</span>
-                      {validation.rowErrors[index] && (
-                        <span className="text-[11px] text-danger">{validation.rowErrors[index]}</span>
-                      )}
-                      {splitRows.length > 2 && (
-                        <button
-                          type="button"
-                          onClick={() => setSplitRows((prev) => prev.filter((_, i) => i !== index))}
-                          className="rounded-full px-2 py-0.5 text-[11px] text-muted hover:bg-mist hover:text-ink"
-                        >
-                          Hapus bagian
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-
-                <p className="pt-2 font-mono text-[11px] tabular-nums text-muted" data-numeric>
-                  Total {validation.total} jam ·{' '}
-                  {validation.remaining === 0
-                    ? 'sama dengan estimasi induk'
-                    : validation.remaining > 0
-                      ? `kurang ${validation.remaining} jam dari induk`
-                      : `lebih ${Math.abs(validation.remaining)} jam dari induk`}
-                </p>
-
-                {splitError && (
-                  <p role="alert" className="pt-1 text-[11.5px] font-medium text-danger">
-                    {splitError}
-                  </p>
-                )}
-
-                <div className="flex flex-wrap items-center gap-1.5 pt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setSplitRows((prev) => [...prev, { hours: '' }])}
-                  >
-                    Tambah bagian
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="solid"
-                    size="sm"
-                    disabled={!validation.ok || splitSubmitting}
-                    onClick={submitSplit}
-                  >
-                    {splitSubmitting ? 'Membuat subtugas…' : 'Buat subtugas'}
-                  </Button>
-                </div>
-              </section>
-            );
-          })()}
             </div>
           )}
 

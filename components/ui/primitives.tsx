@@ -34,12 +34,26 @@ const VARIANTS: Record<ButtonVariant, string> = {
   // ink keeps the label at 16.9:1 and reads as a firmer press.
   accent:
     'bg-accent-strong text-accent-ink hover:bg-ink shadow-[0_1px_2px_rgba(20,20,22,0.08)]',
-  // Hairline: secondary actions that sit next to a card. Border darkens on hover.
+  // Hairline: secondary actions that sit next to a card.
+  //
+  // T-REDESIGN-01: the fill became translucent so the button stops being a white
+  // chip glued onto a glass panel; it now reads as a piece of the same material.
+  // Two constraints kept it from becoming a glass surface of its own:
+  //   - no `backdrop-filter`, because a button is at most 44px tall and a blur
+  //     there costs a full compositing layer for no visible gain at that area;
+  //   - the hairline stays an INSET SHADOW, so hover can deepen it without the
+  //     border-box changing and nudging the row.
+  // The `:disabled` pair is here rather than only on the base class because the
+  // outline skin is a shadow ring, which opacity does not calm the way it calms a
+  // background fill.
   outline:
-    'bg-card text-ink shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-mist hover:shadow-[inset_0_0_0_1px_var(--ink)]',
-  ghost: 'bg-transparent text-muted hover:bg-mist hover:text-ink',
+    'bg-[var(--glass-row)] text-ink shadow-[inset_0_0_0_1px_var(--line-strong)] ' +
+    'hover:bg-[var(--glass-row-hover)] hover:shadow-[inset_0_0_0_1px_var(--ink)] ' +
+    'disabled:bg-[var(--glass-inset)] disabled:text-muted disabled:shadow-[inset_0_0_0_1px_var(--line)]',
+  ghost: 'bg-transparent text-muted hover:bg-[var(--glass-row-hover)] hover:text-ink',
   danger:
-    'bg-card text-danger shadow-[inset_0_0_0_1px_var(--danger)] hover:bg-danger-surface hover:text-danger',
+    'bg-[var(--glass-row)] text-danger shadow-[inset_0_0_0_1px_var(--danger)] ' +
+    'hover:bg-danger-surface hover:text-danger',
 };
 
 const SIZES: Record<ButtonSize, string> = {
@@ -50,6 +64,50 @@ const SIZES: Record<ButtonSize, string> = {
   md: 'h-9 px-4 text-[13px]',
   lg: 'h-11 px-6 text-[15px]',
 };
+
+/**
+ * Icon-only button (T-REDESIGN-01).
+ *
+ * The design reference has two of these in its top bar (theme, notifications) and
+ * the product had grown several hand-rolled ones (table row actions, the matrix
+ * card's overflow toggle) with three different sizes. One component so the hit
+ * area is decided once.
+ *
+ * Accessibility: an icon-only control MUST have a name, so `label` is required and
+ * becomes `aria-label`; the icon itself is `aria-hidden` inside the caller. The
+ * size is 36px by default with a 44px floor on touch screens (antislop R-03),
+ * matching the `sm` button's own floor.
+ */
+export function IconButton({
+  label,
+  children,
+  variant = 'outline',
+  className = '',
+  ...rest
+}: {
+  label: string;
+  children: ReactNode;
+  variant?: ButtonVariant;
+  className?: string;
+} & Omit<HTMLMotionProps<'button'>, 'children'>) {
+  const reduced = usePrefersReducedMotion();
+  return (
+    <motion.button
+      type="button"
+      tabIndex={rest.tabIndex ?? 0}
+      aria-label={label}
+      title={label}
+      whileTap={reduced ? undefined : { scale: 0.94 }}
+      transition={{ duration: DURATION.feedback, ease: EASE.out }}
+      className={`${BASE} grid size-9 shrink-0 place-items-center p-0 rounded-full max-sm:size-11 ${VARIANTS[variant]} ${className}`}
+      {...rest}
+    >
+      <span aria-hidden="true" className="grid place-items-center">
+        {children}
+      </span>
+    </motion.button>
+  );
+}
 
 /**
  * Text-roll label: on hover/focus the label slides up and the next copy takes
@@ -155,6 +213,11 @@ export function ButtonLink({
 /**
  * Hairline chip: skills, metadata, and status labels.
  * `accent` is the azure-tinted label used for selected/verified state.
+ *
+ * T-REDESIGN-01: the neutral fill dropped from `--card` (opaque white) to the row
+ * face, so chips sit ON a glass tile instead of punching white holes in it. The
+ * hairline is unchanged, which is what keeps a chip readable at 11.5px: the edge
+ * carries the shape, not the fill.
  */
 export function Chip({
   children,
@@ -166,9 +229,9 @@ export function Chip({
   className?: string;
 }) {
   const tones = {
-    neutral: 'bg-card text-ink shadow-[inset_0_0_0_1px_var(--line-strong)]',
-    accent: 'bg-accent-tint text-accent-strong',
-    muted: 'bg-mist text-muted shadow-[inset_0_0_0_1px_var(--line)]',
+    neutral: 'bg-[var(--glass-row)] text-ink shadow-[inset_0_0_0_1px_var(--line-strong)]',
+    accent: 'bg-accent-tint text-accent-strong shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_28%,transparent)]',
+    muted: 'bg-[var(--glass-inset)] text-muted shadow-[inset_0_0_0_1px_var(--line)]',
   } as const;
 
   return (
@@ -181,9 +244,19 @@ export function Chip({
 }
 
 /**
- * A labelled block of data. Cards are white with a hairline at rest and a soft
- * shadow on hover: elevation marks the pane the reader is working in, not every
- * element (reference: cards float only where they earn it).
+ * A labelled block of data.
+ *
+ * T-REDESIGN-01: the plate is tier-3 glass (via `surface-card`), the header is a
+ * translucent strip rather than an opaque bar, and the plate carries the lit rim.
+ *
+ * Why the header is still a separate strip with a hairline under it: on the matrix
+ * and tasks pages the header is the only fixed thing while a long body scrolls, so
+ * the reader needs one line that says what they are looking at. A single flat
+ * sheet with a heading inside it loses that.
+ *
+ * `data-interactive` is only set when the caller passes something the panel
+ * actually responds to. A panel that is not clickable must not lift on hover,
+ * which was the previous behaviour and made every static panel feel like a link.
  */
 export function Panel({
   as: Tag = 'section',
@@ -193,6 +266,7 @@ export function Panel({
   children,
   className = '',
   bodyClassName = '',
+  interactive = false,
 }: {
   as?: 'section' | 'div' | 'aside';
   eyebrow?: ReactNode;
@@ -201,11 +275,15 @@ export function Panel({
   children: ReactNode;
   className?: string;
   bodyClassName?: string;
+  interactive?: boolean;
 }) {
   return (
-    <Tag className={`surface-card rounded-[var(--radius-card)] ${className}`}>
+    <Tag
+      className={`surface-card glass-rim rounded-[var(--radius-card)] ${className}`}
+      data-interactive={interactive ? 'true' : undefined}
+    >
       {(eyebrow || title || action) && (
-        <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-5 py-3.5">
+        <header className="flex flex-wrap items-baseline justify-between gap-2 rounded-t-[var(--radius-card)] border-b border-line bg-[var(--glass-row)] px-5 py-3.5">
           <div className="min-w-0">
             {eyebrow && <p className="eyebrow">{eyebrow}</p>}
             {title && (
@@ -373,12 +451,22 @@ export function SectionMark({ children, className = '' }: { children: ReactNode;
 /**
  * The bordered form field skin. Radius 12px, hairline outline that becomes an
  * azure ring on focus (reference: input focus transition).
+ *
+ * T-REDESIGN-01: the field is a WELL, not a raised plate. Rationale, in order:
+ *   1. a field is a hole in the surface you type into, so it reads as recessed;
+ *   2. one less opaque white rectangle per form, which is what stopped the tasks
+ *      form from looking like a stack of paper;
+ *   3. legibility wins outright, so it stays tier-4 (opaque-equivalent): the
+ *      inset face is a low-alpha ink wash over the already-opaque panel, and the
+ *      caret never sits over a blur.
+ * The focus ring is unchanged in shape but its glow alpha now comes from the
+ * accent token rather than a hard-coded old-blue rgba, which had drifted.
  */
 export const FIELD =
-  'w-full rounded-[var(--radius-input)] bg-card px-3 text-[13.5px] text-ink placeholder:text-fog ' +
+  'w-full rounded-[var(--radius-input)] bg-[var(--glass-inset)] px-3 text-[13.5px] text-ink placeholder:text-fog ' +
   'shadow-[inset_0_0_0_1px_var(--line-strong)] transition-[box-shadow,background-color] duration-200 ' +
-  'ease-[var(--ease-out-expo)] hover:shadow-[inset_0_0_0_1px_var(--fog)] ' +
-  'focus:outline-none focus:shadow-[inset_0_0_0_2px_var(--accent),0_0_0_4px_rgba(47,102,255,0.12)] ' +
+  'ease-[var(--ease-out-expo)] hover:bg-[var(--glass-row)] hover:shadow-[inset_0_0_0_1px_var(--fog)] ' +
+  'focus:outline-none focus:bg-[var(--card)] focus:shadow-[inset_0_0_0_2px_var(--accent),0_0_0_4px_color-mix(in_srgb,var(--accent)_16%,transparent)] ' +
   'disabled:opacity-50 disabled:cursor-not-allowed';
 
 export const FIELD_LABEL = 'block text-[12px] font-medium text-muted';
@@ -760,7 +848,7 @@ export function DateField({
       >
         {/* `whitespace-nowrap`: "15 November 2026" wrapped onto two lines inside
             the 44px field on a 390px screen, which broke the field's height. */}
-        <span className={`truncate whitespace-nowrap ${selected ? 'text-ink' : 'text-fog'}`}>
+        <span className={`truncate whitespace-nowrap ${selected ? 'text-ink' : 'text-quiet'}`}>
           {selected ? formatHuman(value) : 'Pilih tanggal'}
         </span>
         <svg

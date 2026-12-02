@@ -139,17 +139,21 @@ describe('FASE 6 — status kartu tugas mencerminkan kelayakan mesin', () => {
     }
   });
 
-  it('pemilik dari fallback R3 berstatus "perlu penyesuaian", bukan "dibagikan"', () => {
+  it('pemilik yang tidak layak (mis. terkunci R5) berstatus "perlu penyesuaian"', () => {
     /*
-     * Manual: 4 anggota level 2 (di bawah ambang R3), 4 tugas 2 jam -> ideal 2,
-     * batas 2,5 sehingga R2 terpenuhi dan saran terbaik diberikan. Tetapi
-     * pemiliknya TIDAK layak, jadi kartunya harus meminta penyesuaian.
+     * T-1.01: the R3 best-effort owner no longer exists, so an assigned-but-
+     * ineligible owner now only comes from R5: a locked task keeps its owner
+     * even when that owner fails the rules. The card must still ask for
+     * adjustment instead of claiming the assignment is fine.
      */
     const members = Array.from({ length: 4 }, (_, i) =>
       member(`m${i + 1}`, { skills: { [SKILL]: 2 } })
     );
     const tasks = Array.from({ length: 4 }, (_, i) => task(`t${i + 1}`, 2));
-    const result = globalAssign(tasks, members, [], { cosineMap: cos(tasks, members) });
+    // Lock the first task to a member below level 3, so R5 keeps an owner who
+    // is genuinely ineligible.
+    const locked = [{ taskId: 't1', primaryMemberId: 'm1', isLocked: true, scores: {} }];
+    const result = globalAssign(tasks, members, locked, { cosineMap: cos(tasks, members) });
 
     const assigned = result.assignments.filter((a) => a.primaryMemberId !== '');
     expect(assigned.length).toBeGreaterThan(0);
@@ -232,7 +236,7 @@ describe('FASE 6 — alasan yang ditampilkan tidak mengarang kemampuan', () => {
       score: 0.41,
     });
     expect(text).toContain('Budi');
-    expect(text).toContain('kandidat terbaik');
+    expect(text).toContain('Direkomendasikan kepada Budi');
     expect(text).toContain('41%');
     // Tidak boleh mengklaim kemampuan yang tidak lolos ambang.
     expect(text).not.toContain('kemampuan koordinasi paling sesuai');

@@ -78,7 +78,14 @@ describe.skipIf(!configured)('LIVE: Groq model availability', () => {
         ],
         response_format: { type: 'json_object' },
         temperature: 0,
-        max_tokens: 32,
+        // 32 was too small for this model family. `openai/gpt-oss-20b` spends a
+        // hidden `reasoning` budget before it emits `content`, so a tight cap
+        // ends the completion with `finish_reason: "length"` and Groq rejects the
+        // json_object mode with `json_validate_failed` / `failed_generation: ""`
+        // — measured at 32 while 128 succeeds. The production call sites already
+        // use 2048 (`analyze-task.ts`) and 1024 (`explain.ts`); only this probe
+        // was under the floor.
+        max_tokens: 256,
       },
       { timeoutMs: 30_000 }
     );

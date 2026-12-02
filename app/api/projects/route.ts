@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { projectSchema } from '@/lib/validation';
-import { getSupabaseClient, generateProjectCode } from '@/lib/db/project';
+import { getSupabaseClient, generateProjectCode, isMissingColumn } from '@/lib/db/project';
 
 export async function POST(request: Request) {
   /*
@@ -28,14 +28,38 @@ export async function POST(request: Request) {
       );
     }
 
-    const { title, deadline } = parsed.data;
+    const { title, deadline, description, technologies } = parsed.data;
     const code = generateProjectCode();
 
-    const { data, error } = await getSupabaseClient()
+    /*
+     * T-6.09 — persist the optional context so task generation can use it.
+     *
+     * `technologies` arrives with migration 009 and production runs migrations on
+     * its own schedule, so this insert must survive a deployment where the column
+     * does not exist yet. On `42703` (undefined_column) the insert is retried
+     * without the field: the project is still created, generation simply has less
+     * context. Failing the whole creation because an optional hint could not be
+     * stored would be the wrong trade.
+     */
+    const insertRow: Record<string, unknown> = { title, deadline, code };
+    if (description !== null && description !== undefined) insertRow.description = description;
+    if (technologies !== null && technologies !== undefined) insertRow.technologies = technologies;
+
+    const supabase = getSupabaseClient();
+    let { data, error } = await supabase
       .from('projects')
-      .insert([{ title, deadline, code }])
+      .insert([insertRow])
       .select('id, title, deadline, code')
       .single();
+
+    if (error && isMissingColumn(error, 'technologies')) {
+      delete insertRow.technologies;
+      ({ data, error } = await supabase
+        .from('projects')
+        .insert([insertRow])
+        .select('id, title, deadline, code')
+        .single());
+    }
 
     if (error) {
       if (error.code === '23505') {
@@ -53,6 +77,13 @@ export async function POST(request: Request) {
         { error: 'Failed to create project' },
         { status: 500 }
       );
+    }
+
+    // `error` is null here but `data` is only narrowed by `.single()`; a defensive
+    // guard keeps the previous answer for a row the provider did not echo back.
+    if (!data) {
+      console.error('[POST /api/projects] insert returned no row');
+      return NextResponse.json({ error: 'Failed to create project' }, { status: 500 });
     }
 
     return NextResponse.json({

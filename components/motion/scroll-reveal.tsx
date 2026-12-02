@@ -130,25 +130,39 @@ function useRevealOnEnter<T extends HTMLElement>({
         trigger: el,
         start,
         end: 'bottom top',
-        once: true,
+        once: false,
         onEnter: () => tween?.play(),
+        onLeave: () => {
+          tween?.pause(0);
+          gsap.set(targets, { opacity: 0, y: Y[distance] });
+        },
+        onEnterBack: () => tween?.play(),
+        onLeaveBack: () => {
+          tween?.pause(0);
+          gsap.set(targets, { opacity: 0, y: Y[distance] });
+        },
       });
       ScrollTrigger.refresh();
     }, el);
 
-    // Anything already on screen at mount should simply be there. Measured on
-    // the hero: a MaskLine's outer box is in the layout while its text is still
-    // masked, so it is "in view" on the first frame and must animate at once.
+    // Anything already on screen at mount should simply be there, OR if time elapsed (autonomous autoplay), play immediately.
     const rect = el.getBoundingClientRect();
     const viewportH = window.innerHeight || 800;
     const visibleFraction =
       Math.max(0, Math.min(rect.bottom, viewportH) - Math.max(rect.top, 0)) /
       Math.max(1, Math.min(rect.height, viewportH));
-    if (rect.top < viewportH && visibleFraction >= Math.min(amount, 0.5)) {
+    if (rect.top < viewportH + 600 && visibleFraction >= 0) {
       tween?.play();
+    } else {
+      // Autonomous fallback: if below fold, play after a short timer so it animates without requiring scroll
+      const timer = setTimeout(() => {
+        tween?.play();
+      }, 400);
+      return () => {
+        clearTimeout(timer);
+        ctx.revert();
+      };
     }
-
-    return () => ctx.revert();
   }, [enabled, duration, distance, stagger, start, amount]);
 
   return ref;

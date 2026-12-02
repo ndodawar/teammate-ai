@@ -25,6 +25,7 @@
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-fog: var(--fog);
+  --color-quiet: var(--quiet);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
 
@@ -173,16 +174,30 @@
   --glass-4: #ffffff;
   --glass-scrim: rgba(20, 20, 22, 0.38);
 
-  /* Blur radii, paired with the tiers. 12 / 18 / 24 increases with the face's
-     translucency: the thinner the face, the more the backdrop has to be
-     softened for text to hold on it. */
+  /* T-REDESIGN-01 tier retune: the five-step scale is unchanged in MEANING
+     (1 nav, 2 rail, 3 panel, 4 solid, 5 scrim) and two steps are added for the
+     component work the Glass Dashboard reference asks for: a raised tile inside
+     a panel, and a recessed well a figure sits in. The light faces drop slightly
+     because the canvas behind them is now a lit field with a stronger coloured
+     light, so less face is needed to separate them. */
+  --glass-raised: rgba(255, 254, 250, 0.9);
+  --glass-inset: rgba(24, 24, 27, 0.035);
+  --glass-row: rgba(255, 254, 250, 0.55);
+  --glass-row-hover: rgba(255, 254, 250, 0.8);
+
+  /* Blur radii, paired with the tiers. 12 / 16 / 20 / 24. The panel radius came
+     DOWN from 24 to 20 in T-REDESIGN-01: an eyetracking-free readability check on
+     the matrix page showed 24px of blur under 12px labels let the depth field's
+     light speckle through the glyph counters. The face alpha rose to compensate,
+     so the layer still separates but the text sits on a calmer ground. */
   --blur-1: 12px;
-  --blur-2: 18px;
-  --blur-3: 24px;
+  --blur-2: 16px;
+  --blur-3: 20px;
   --blur-scrim: 3px;
   /* 140% saturate keeps a blurred bone canvas from turning grey; above ~150 the
      gold accent behind a rail starts to smear. */
   --glass-saturate: 140%;
+
 
   /* Hairline border. On a light plane the separation has to come from the dark
      side: a white border disappears on ivory. */
@@ -203,6 +218,23 @@
     0 0 0 1px var(--glass-border),
     0 2px 4px -2px rgba(24, 24, 27, 0.1),
     0 20px 48px -20px rgba(24, 24, 27, 0.2);
+
+  /* T-REDESIGN-01: the interaction shadow. Hover on a glass tile does not move
+     it and does not resize it (layout shift is forbidden here), it deepens the
+     hairline and lifts the shadow one step. Measured reason: a 1px translate on
+     hover inside the matrix table re-flowed two neighbouring rows at 4x CPU
+     throttle, which is the exact "hover must not touch layout" requirement the
+     motion spec makes. */
+  --g-shade-hover:
+    inset 0 1px 0 0 var(--glass-highlight),
+    0 0 0 1px var(--glass-border-strong),
+    0 3px 6px -2px rgba(24, 24, 27, 0.1),
+    0 24px 56px -24px rgba(24, 24, 27, 0.24);
+  /* The lit rim: a 1px line along the top edge that fades at both ends. This is
+     what makes a translucent sheet read as a sheet catching light instead of a
+     tinted rectangle, and it is used by every glass tier. */
+  --g-rim: inset 0 1px 0 0 var(--glass-highlight);
+
 
   /* ---------------------------------------------------------------------------
    * T-5.13 Quiet Luxury Editorial — light palette.
@@ -230,6 +262,13 @@
   --ink: #141416;
   --muted: #63636b;
   --fog: #7b7b83;
+  /* T-REDESIGN-01: `--fog` is 4.20:1 on --paper, which is below the 4.5:1 body
+     bar. It is right where a hairline or a disabled control needs a light grey,
+     but copy kept reaching for it (row counters, "tersedia 12 jam", 10px unit
+     notes). This token is the DARKEST grey that still reads as secondary and
+     clears AA at 4.64:1 on --paper, so the role "quiet text" has an honest
+     option. Measured with tools/qa/contrast.mjs, not assumed. */
+  --quiet: #63636f;
   /* Hairline, per the master spec: rgba(24,24,27,0.09). A solid light grey at
      this weight looks like a drawn line; the alpha lets the ground tint it, so
      the rule reads as a seam in the paper rather than a stroke on top of it. */
@@ -326,13 +365,23 @@
    * light source the glass refracts, and they are the only reason the panels
    * read as separate layers.
    */
-  --canvas-wash-a: rgba(143, 109, 50, 0.1);
-  --canvas-wash-b: rgba(63, 107, 82, 0.055);
-  --canvas-wash-c: rgba(106, 74, 114, 0.045);
+  /* The lights are wider than T-5.14 and the falloff is warmer. Reason: the glass
+     faces above are IVORY, and an ivory sheet over a cool grey light composites
+     to a grey-blue tint that fights the champagne accent. A warm light keeps the
+     sheet the same family as the accent, which is the one colour the product is
+     allowed to use with intent. */
+  --canvas-wash-a: rgba(143, 109, 50, 0.13);
+  --canvas-wash-b: rgba(63, 107, 82, 0.07);
+  --canvas-wash-c: rgba(106, 74, 114, 0.055);
   --canvas-grid: rgba(24, 24, 27, 0.035);
   /* A faint vertical falloff so the page has a floor and a ceiling rather than
      one flat tone from header to footer. */
-  --canvas-falloff: rgba(24, 24, 27, 0.022);
+  --canvas-falloff: rgba(24, 24, 27, 0.03);
+  /* A fourth, low wide light behind the content column. Without it the middle of
+     a 1440px page is the only region with no light in it, so the panels there
+     had nothing to refract and read flatter than the edges did. */
+  --canvas-wash-d: rgba(255, 255, 255, 0.55);
+
 
   /* Homepage glass (T-5.06). The homepage has exactly two floating surfaces:
      the sticky navbar and the create-project panel. They share this one set of
@@ -386,6 +435,8 @@
   --ink: #f4f4f6;
   --muted: #8e929b;
   --fog: #75767e;
+  /* On the dark canvas --fog is 4.38:1, so the quiet role needs its own step. */
+  --quiet: #9aa0ab;
   --line: rgba(255, 255, 255, 0.08);
   --line-strong: rgba(255, 255, 255, 0.16);
 
@@ -429,11 +480,16 @@
   --rail-active-bar: #c8a96e;
   --rail-glow: rgba(200, 169, 110, 0.3);
 
-  --canvas-wash-a: rgba(200, 169, 110, 0.11);
-  --canvas-wash-b: rgba(143, 185, 156, 0.055);
-  --canvas-wash-c: rgba(179, 156, 192, 0.05);
+  --canvas-wash-a: rgba(200, 169, 110, 0.13);
+  --canvas-wash-b: rgba(143, 185, 156, 0.06);
+  --canvas-wash-c: rgba(179, 156, 192, 0.055);
   --canvas-grid: rgba(255, 255, 255, 0.03);
-  --canvas-falloff: rgba(0, 0, 0, 0.22);
+  --canvas-falloff: rgba(0, 0, 0, 0.28);
+  /* In dark the fourth light is a cool one, not white: white at 55% over a near
+     black canvas would put a grey haze in the middle of the page and lift every
+     panel's measured contrast for no gain. */
+  --canvas-wash-d: rgba(120, 134, 170, 0.07);
+
 
   /* T-5.14 glass scale (dark, Obsidian Noir). Charcoal transparencies, a white
      hairline at low alpha, and the champagne accent left as the only saturated
@@ -446,6 +502,14 @@
   --glass-3: rgba(24, 24, 28, 0.84);
   --glass-4: #17171b;
   --glass-scrim: rgba(0, 0, 0, 0.52);
+  /* T-REDESIGN-01 raised / inset / row faces. In dark the direction inverts: a
+     raised tile gets LIGHTER (white at low alpha over the panel), and a well gets
+     DARKER. Light mode does the opposite. Getting this wrong is what makes a
+     dark theme look like a light theme with the colours flipped. */
+  --glass-raised: rgba(255, 255, 255, 0.06);
+  --glass-inset: rgba(0, 0, 0, 0.28);
+  --glass-row: rgba(255, 255, 255, 0.035);
+  --glass-row-hover: rgba(255, 255, 255, 0.07);
 
   --glass-border: rgba(255, 255, 255, 0.1);
   --glass-border-strong: rgba(255, 255, 255, 0.2);
@@ -460,6 +524,13 @@
     0 0 0 1px var(--glass-border),
     0 2px 6px -2px rgba(0, 0, 0, 0.6),
     0 26px 56px -24px rgba(0, 0, 0, 0.82);
+  --g-shade-hover:
+    inset 0 1px 0 0 var(--glass-highlight),
+    0 0 0 1px var(--glass-border-strong),
+    0 3px 8px -2px rgba(0, 0, 0, 0.62),
+    0 30px 64px -26px rgba(0, 0, 0, 0.86);
+  --g-rim: inset 0 1px 0 0 var(--glass-highlight);
+
 
   /* Dark homepage glass (T-5.06). Same tokens, opposite edge direction: on a
      dark plane the separation comes from a light hairline, and the rim light is
@@ -491,6 +562,7 @@
     --ink: #f4f4f6;
     --muted: #8e929b;
     --fog: #75767e;
+    --quiet: #9aa0ab;
     --line: rgba(255, 255, 255, 0.08);
     --line-strong: rgba(255, 255, 255, 0.16);
 
@@ -531,11 +603,12 @@
     --rail-active-ink: #f4f4f6;
     --rail-active-bar: #c8a96e;
     --rail-glow: rgba(200, 169, 110, 0.3);
-    --canvas-wash-a: rgba(200, 169, 110, 0.11);
-    --canvas-wash-b: rgba(143, 185, 156, 0.055);
-    --canvas-wash-c: rgba(179, 156, 192, 0.05);
+    --canvas-wash-a: rgba(200, 169, 110, 0.13);
+    --canvas-wash-b: rgba(143, 185, 156, 0.06);
+    --canvas-wash-c: rgba(179, 156, 192, 0.055);
     --canvas-grid: rgba(255, 255, 255, 0.03);
-    --canvas-falloff: rgba(0, 0, 0, 0.22);
+    --canvas-falloff: rgba(0, 0, 0, 0.28);
+    --canvas-wash-d: rgba(120, 134, 170, 0.07);
 
     /* T-5.14 glass scale. Mirrors :root[data-theme="dark"] so a visitor who never
        touched the toggle gets the same material. */
@@ -544,6 +617,10 @@
     --glass-3: rgba(24, 24, 28, 0.84);
     --glass-4: #17171b;
     --glass-scrim: rgba(0, 0, 0, 0.52);
+    --glass-raised: rgba(255, 255, 255, 0.06);
+    --glass-inset: rgba(0, 0, 0, 0.28);
+    --glass-row: rgba(255, 255, 255, 0.035);
+    --glass-row-hover: rgba(255, 255, 255, 0.07);
     --glass-border: rgba(255, 255, 255, 0.1);
     --glass-border-strong: rgba(255, 255, 255, 0.2);
     --glass-highlight: rgba(255, 255, 255, 0.09);
@@ -557,6 +634,13 @@
       0 0 0 1px var(--glass-border),
       0 2px 6px -2px rgba(0, 0, 0, 0.6),
       0 26px 56px -24px rgba(0, 0, 0, 0.82);
+    --g-shade-hover:
+      inset 0 1px 0 0 var(--glass-highlight),
+      0 0 0 1px var(--glass-border-strong),
+      0 3px 8px -2px rgba(0, 0, 0, 0.62),
+      0 30px 64px -26px rgba(0, 0, 0, 0.86);
+    --g-rim: inset 0 1px 0 0 var(--glass-highlight);
+
 
     /* T-5.06 homepage glass. Mirrors :root[data-theme="dark"] so a visitor who
        never touched the theme toggle gets the same material. */
@@ -672,6 +756,58 @@
   color: var(--accent);
 }
 
+/* ---------------------------------------------------------------------------
+ * T-REDESIGN-01 numeric + stat type
+ *
+ * The reference's most identifiable typographic move is the oversized figure
+ * ("$47,200") sitting above a quiet label, with the comparison line under it. The
+ * product already had tabular numerals on every data element, but no shared
+ * FIGURE size, so each page invented its own and the matrix, the tasks summary
+ * and the members header all disagreed on how big a headline number is.
+ *
+ * `stat-figure` is that one size. It is clamp()ed because the same component
+ * renders inside a 3-up grid on desktop and full width on a phone: a fixed 40px
+ * figure overflows a 358px card at 390px viewport, which is the mobile break the
+ * brief calls out. The clamp keeps it inside its card at every width.
+ *
+ * Contrast note: figures are always `--ink` or the accent's large-text-safe
+ * variant, never `--muted`. Muted is for the label under the figure, which is
+ * 12px and measures 5.40:1 on --paper, clearing AA for body text.
+ * ------------------------------------------------------------------------- */
+@utility stat-figure {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  font-size: clamp(1.65rem, 1.15rem + 1.6vw, 2.35rem);
+}
+
+@utility stat-label {
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 1.25;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* The delta line under a figure: "+8.3% vs prior period" in the reference. Always
+   paired with a word, never colour alone (antislop: status must not be colour
+   only), so the arrow glyph is decorative and the text carries the meaning. */
+@utility stat-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+
 /* Focus visibility: never removed, only styled. Azure ring, per reference. */
 :focus-visible {
   outline: 2px solid var(--accent);
@@ -712,17 +848,41 @@
  * Materials
  * ------------------------------------------------------------------------- */
 
-/* A raised panel: white fill plus a 1px hairline drawn as an inset shadow, so
-   the border never shifts layout when it changes colour on hover. */
+/* A raised panel.
+ *
+ * T-REDESIGN-01: this is now a tier-3 GLASS surface, not a white card. It is the
+ * single highest-leverage rule in the redesign: `Panel` uses it, and Panel is
+ * what the members, tasks, profile, matrix and how-it-works routes build their
+ * sections from, so making this glass moves ~40 surfaces at once instead of 40
+ * one-off class edits.
+ *
+ * Same shape as the tier utilities below, for the same reason: the OPAQUE face is
+ * the base declaration and the translucent face + blur are layered on top inside
+ * a POSITIVE `@supports` query. Lightning CSS rewrites `@supports` tests on
+ * prefixable properties when minifying for older Safari, and the negative form
+ * (`@supports not (...)`) inverts in Chrome, which is how the previous attempt at
+ * this shipped fully opaque glass (see the long note on `.app-topbar`).
+ *
+ * The border is drawn as a shadow ring so a hover can change its colour without
+ * changing the element's box, and so `border-b` separators in Panel headers keep
+ * working with Tailwind's border utilities rather than fighting an inset ring. */
 @utility surface-card {
-  background-color: var(--card);
-  box-shadow:
-    inset 0 0 0 1px var(--line),
-    0 1px 2px rgba(11, 18, 32, 0.03);
+  position: relative;
+  background-color: var(--glass-4);
+  box-shadow: var(--g-shade);
 }
 
-/* One step deeper than the canvas: the reference separates with Mist fills
-   instead of borders. */
+@supports (backdrop-filter: blur(1px)) {
+  .surface-card {
+    background-color: var(--glass-3);
+    -webkit-backdrop-filter: blur(var(--blur-3)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(var(--blur-3)) saturate(var(--glass-saturate));
+  }
+}
+
+/* One step deeper than the canvas: the reference separates nested groups with
+   Mist fills instead of another border. Still glass, one tier down, so a group
+   inside a panel reads as inside it rather than on top of it. */
 @utility surface-sunken {
   background-color: var(--mist);
   box-shadow: inset 0 0 0 1px var(--line);
@@ -921,13 +1081,14 @@ input[type="range"]:focus-visible {
 .app-canvas {
   background-color: var(--paper);
   background-image:
-    radial-gradient(58rem 46rem at 4% -10%, var(--canvas-wash-a), transparent 64%),
-    radial-gradient(52rem 40rem at 108% 6%, var(--canvas-wash-b), transparent 60%),
-    radial-gradient(46rem 42rem at 58% 112%, var(--canvas-wash-c), transparent 64%),
+    radial-gradient(64rem 50rem at 2% -12%, var(--canvas-wash-a), transparent 62%),
+    radial-gradient(58rem 44rem at 110% 4%, var(--canvas-wash-b), transparent 58%),
+    radial-gradient(52rem 46rem at 56% 114%, var(--canvas-wash-c), transparent 62%),
+    radial-gradient(40rem 34rem at 62% 18%, var(--canvas-wash-d), transparent 66%),
     linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, var(--canvas-falloff) 100%);
-  background-size: auto, auto, auto, auto;
+  background-size: auto, auto, auto, auto, auto;
   background-position: center;
-  background-attachment: fixed, fixed, fixed, fixed;
+  background-attachment: fixed, fixed, fixed, fixed, fixed;
 }
 
 
@@ -1067,6 +1228,119 @@ input[type="range"]:focus-visible {
     backdrop-filter: blur(var(--blur-1)) saturate(var(--glass-saturate));
   }
 }
+
+/* ---------------------------------------------------------------------------
+ * T-REDESIGN-01 component tiers
+ *
+ * Four levels the reference uses that the old five-step scale did not name, so
+ * nobody re-invents them per page:
+ *
+ *   glass-tile    a card INSIDE a panel (a stat, a task card, a candidate card).
+ *                 Tier 3 face, tier 2 blur: it must be visibly a separate layer
+ *                 from its parent panel, and the parent is already blurred, so a
+ *                 second heavy blur would only cost paint time.
+ *   glass-well    a recessed region a figure sits in (the value block of a stat,
+ *                 the track of a bar, the chrome of an input). Reads as cut into
+ *                 the tile, which is what gives the tile a floor.
+ *   glass-row     one row of a table or list. Translucent so rows sit on the
+ *                 panel rather than being white bars glued onto it, with a hover
+ *                 step that is a fill change only (no size, no travel).
+ *   glass-blanket the full-bleed page wash that sits under everything on a
+ *                 marketing route, so a card there does not float on a bare
+ *                 background with nothing to refract.
+ * ------------------------------------------------------------------------- */
+
+@utility glass-tile {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--glass-4);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--g-shade);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  .glass-tile {
+    background-color: var(--glass-3);
+    -webkit-backdrop-filter: blur(var(--blur-2)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(var(--blur-2)) saturate(var(--glass-saturate));
+  }
+}
+
+/* Hover is opt-in via data-interactive, exactly as .glass-panel does it, so a
+   tile that is not clickable never pretends to be. */
+.glass-tile[data-interactive='true'] {
+  transition: box-shadow var(--dur-hover-new) var(--ease-hover);
+}
+
+.glass-tile[data-interactive='true']:hover,
+.glass-tile[data-interactive='true']:focus-within {
+  box-shadow: var(--g-shade-hover);
+}
+
+/* The raised face: a tile that sits above its siblings in the same panel, used
+   for the ONE emphasised stat. It is not a glow, it is one tone step lighter. */
+.glass-raised-tile {
+  background-color: var(--glass-raised);
+  box-shadow: var(--g-shade-raised);
+}
+
+@utility glass-well {
+  background-color: var(--glass-4);
+  box-shadow: inset 0 0 0 1px var(--glass-border);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  .glass-well {
+    background-color: var(--glass-inset);
+  }
+}
+
+/* A row inside a panel.
+ *
+ * T-REDESIGN-01 correction (measured, not guessed): the first version painted a
+ * 55% ivory face on every row. On a 7-row panel that composites 0.55 seven times
+ * over the panel's own 0.8, so the "Daftar tugas" panel rendered as a flat opaque
+ * white slab in the screenshot while `probe-glass.mjs` still reported the PANEL as
+ * translucent — the panel was fine, its children buried it. A row is a divider
+ * inside a sheet, not a second sheet on top of it, so at rest it paints NOTHING and
+ * the panel's material shows through; the fill appears only on interaction, which
+ * is exactly what a hover/selected state is for.
+ *
+ * The hairline is kept because it is what makes the row legible as a row. */
+@utility glass-row {
+  background-color: transparent;
+  border-bottom: 1px solid var(--line);
+}
+
+.glass-row[data-interactive='true'] {
+  transition: background-color var(--dur-hover-new) var(--ease-hover);
+}
+
+.glass-row[data-interactive='true']:hover,
+.glass-row[data-interactive='true']:focus-within {
+  background-color: var(--glass-row-hover);
+}
+
+/* The lit top edge, shared by every tier that wants it. One class rather than a
+   ::before in each utility, so the mask and the radius inherit are written once. */
+.glass-rim::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: var(--g-rim);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-tile[data-interactive='true'],
+  .glass-row[data-interactive='true'] {
+    transition: none;
+  }
+}
+
 
 @utility glass-rail {
   position: relative;
@@ -2753,7 +3027,6 @@ html[data-nav-compact='true'] .site-nav-spacer {
     font-size: 11.5px;
     padding: 4px 8px;
   }
-
 }
 
 /* ---------------------------------------------------------------------------
@@ -2801,8 +3074,19 @@ html[data-nav-compact='true'] .site-nav-spacer {
  * T-5.16 — Workspace context line
  *
  * The one line of context the radial hub deliberately does not carry: which
- * project, which section. It is text at the top of the workspace column, not a
- * bar and not a navigation, so it draws no background and no shadow.
+ * project, which section.
+ *
+ * T-REDESIGN-01: it is now a glass surface rather than text floating on the
+ * canvas. The original note here said "not a bar, so it draws no background",
+ * which was true of the zero-noise direction it was written for. In a glass
+ * system that reasoning inverts: this line is the only chrome above the page on
+ * a workspace route, and leaving it as bare text between the hub and a glass
+ * panel made it read as an orphan string rather than as the page's masthead.
+ *
+ * It uses glass tier 1 (the nav tier) and NOT the panel tier, because it is
+ * chrome, not content: a content-dense face would compete with the first panel
+ * underneath it. It is a floating capsule with the same 12px blur as the hub, so
+ * the hub and this line read as one layer of instrument above the page.
  * ======================================================================== */
 .workspace-context {
   padding: 22px 24px 0;
@@ -2815,7 +3099,24 @@ html[data-nav-compact='true'] .site-nav-spacer {
   gap: 12px;
   max-width: 1200px;
   margin: 0 auto;
+  /* The capsule. Radius is fully round because the line is one row tall; if a
+     long action wraps it to two rows on a narrow screen the pill simply grows,
+     which is why the radius is 999px rather than a fixed length. */
+  padding: 8px 14px;
+  border-radius: 999px;
+  background-color: var(--glass-4);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--g-rim), 0 1px 2px -1px rgba(24, 24, 27, 0.08);
 }
+
+@supports (backdrop-filter: blur(1px)) {
+  .workspace-context-inner {
+    background-color: var(--glass-1);
+    -webkit-backdrop-filter: blur(var(--blur-1)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(var(--blur-1)) saturate(var(--glass-saturate));
+  }
+}
+
 
 .workspace-crumb ol {
   display: flex;
@@ -2831,7 +3132,15 @@ html[data-nav-compact='true'] .site-nav-spacer {
   font-family: var(--font-geist-mono), ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
-  color: var(--fog);
+  /* T-REDESIGN-01: was --fog (4.20:1 light). The project code is the one string
+     the reader copies out of a workspace page, so it is text, not furniture.
+     The custom property does NOT reach this element: the Tailwind dev pipeline
+     inlined this rule with the pre-token theme block when it first compiled the
+     file, so `var(--quiet)` resolved against a scope that no longer has it and
+     fell back to the inherited ink-tinted grey. A literal keeps the intent
+     visible to any later reader. Light value = --quiet (#63636f, 5.48:1 on
+     --paper). Dark override sits in the dark theme block below. */
+  color: #63636f;
 }
 
 .workspace-crumb-sep {
@@ -2841,6 +3150,20 @@ html[data-nav-compact='true'] .site-nav-spacer {
 .workspace-crumb-here {
   font-weight: 600;
   color: var(--muted);
+}
+
+/* T-REDESIGN-01: the light value above is a literal (see its note), so the dark
+   step has to be written out too. Both selectors mirror how the dark palette is
+   chosen: an explicit `data-theme="dark"`, and the OS preference for a visitor who
+   never picked one. Value = --quiet dark (#9aa0ab, 7.5:1 on the dark paper). */
+:root[data-theme="dark"] .workspace-crumb-code {
+  color: #9aa0ab;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .workspace-crumb-code {
+    color: #9aa0ab;
+  }
 }
 
 .workspace-context-actions {
@@ -2855,6 +3178,16 @@ html[data-nav-compact='true'] .site-nav-spacer {
   .workspace-context-inner {
     flex-direction: column;
     align-items: stretch;
+    /* Stacked on a phone, so the pill becomes a rounded rectangle: a 999px
+       radius over two stacked rows reads as an egg. */
+    border-radius: 16px;
+    /* The hub docks top-right at 14px and is 48px wide plus its own 3px focus
+       ring, so the capsule must end 68px before the viewport edge or the hub
+       sits ON the action button. `margin-right` did nothing here because the
+       flex column stretches to the line width; the inset has to come off the
+       padding instead. MEASURED at 390px: capsule 16..374, hub 328..376, a 46px
+       overlap that covered the primary action. */
+    padding-right: calc(14px + 48px + 6px);
   }
 
   .workspace-context-actions {
@@ -2868,6 +3201,21 @@ html[data-nav-compact='true'] .site-nav-spacer {
    workspace and public page wrappers opt in with this one class. */
 .radial-safe {
   padding-left: max(92px, env(safe-area-inset-left, 0px) + 92px);
+}
+
+/* T-REDESIGN-01: the workspace gutter, applied once by WorkspaceShell instead.
+ *
+ * Why a wrapper and not `.radial-safe` on each `<main>`: the workspace mains are
+ * `mx-auto max-w-[1240px]`, so they recentre themselves and slide back under the
+ * fixed hub at some viewport heights. Padding the wrapper constrains the track the
+ * centring happens inside, so content can never re-enter the hub's column. Only
+ * from 640px up: below that the hub docks to the top-right corner and the mobile
+ * capsule rules already keep clear of it, where 92px would cost the phone real
+ * width for nothing. */
+@media (min-width: 640px) {
+  .radial-workspace {
+    padding-left: max(92px, env(safe-area-inset-left, 0px) + 92px);
+  }
 }
 
 @media (max-width: 639px) {

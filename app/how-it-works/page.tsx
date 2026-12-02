@@ -169,11 +169,11 @@ export default function HowItWorksPage() {
             <span style={{ color: 'var(--m)' }}>0,10M</span>
           </p>
 
-          <div className="glass-solid overflow-hidden rounded-[var(--radius-card)]">
+          <div className="surface-card glass-rim overflow-hidden rounded-[var(--radius-card)]">
             <table className="w-full text-left">
               <caption className="sr-only">Komponen skor dan bobotnya</caption>
               <thead>
-                <tr className="border-b border-line bg-mist text-[10.5px] uppercase tracking-[0.1em] text-muted">
+                <tr className="border-b border-line bg-[var(--glass-inset)] text-[10.5px] uppercase tracking-[0.1em] text-muted">
                   <th scope="col" className="w-14 px-5 py-2.5 font-medium">Kode</th>
                   <th scope="col" className="px-5 py-2.5 font-medium">Komponen</th>
                   <th scope="col" className="w-20 px-5 py-2.5 text-right font-medium">Bobot</th>
@@ -218,7 +218,7 @@ export default function HowItWorksPage() {
           <DrawRule />
           <RevealGroup
             as="div"
-            className="glass-solid overflow-hidden rounded-[var(--radius-card)]"
+            className="surface-card glass-rim overflow-hidden rounded-[var(--radius-card)]"
           >
             {RULES.map((rule) => (
               <RevealItem
@@ -370,7 +370,7 @@ export default function HowItWorksPage() {
             {ASSEMBLY_ITEMS.map((item) => (
               <div
                 key={item.code}
-                className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line px-5 py-3.5 last:border-b-0"
+                className="glass-row flex flex-wrap items-baseline gap-x-4 gap-y-1 px-5 py-3.5 last:border-b-0"
               >
                 <span className="font-mono text-[11px] tabular-nums text-accent">{item.code}</span>
                 <span className="min-w-0 flex-1 text-[13px] font-medium text-ink">{item.title}</span>
@@ -471,11 +471,11 @@ export default function HowItWorksPage() {
               R1–R5 · setelah skor
             </p>
           </div>
-          <ol className="glass-solid overflow-hidden rounded-[var(--radius-card)]">
+          <ol className="surface-card glass-rim overflow-hidden rounded-[var(--radius-card)]">
             {RULES.map((rule, index) => (
               <li
                 key={rule.id}
-                className="relative border-b border-line px-5 py-4 last:border-b-0"
+                className="glass-row relative border-b border-line px-5 py-4 last:border-b-0"
                 style={{
                   ['--at' as string]: String(index / RULES.length),
                   ['--next' as string]: String((index + 1) / RULES.length),
@@ -511,7 +511,7 @@ export default function HowItWorksPage() {
           <h2 className="heading text-[17px] text-ink">Peran AI dan batasnya</h2>
           <RevealGroup
             as="ul"
-            className="glass-solid space-y-3 rounded-[var(--radius-card)] px-6 py-5"
+            className="surface-card glass-rim space-y-3 rounded-[var(--radius-card)] px-6 py-5"
           >
             {AI_POINTS.map((point) => (
               <RevealItem key={point} as="li" className="flex gap-3 text-[13px] leading-relaxed text-ink">
@@ -605,7 +605,7 @@ export default function HowItWorksPage() {
 
           <ScoreWalkthrough terms={WALK_TERMS} total="0,64" />
           <p
-            className="glass-solid overflow-x-auto rounded-[var(--radius-card)] px-5 py-4 font-mono text-[12px] leading-loose tabular-nums sm:text-[13px]"
+            className="surface-card glass-rim overflow-x-auto rounded-[var(--radius-card)] px-5 py-4 font-mono text-[12px] leading-loose tabular-nums sm:text-[13px]"
             data-numeric
           >
             0,40×0,80 + 0,30×0,60 + 0,20×0,50 + 0,10×0,40

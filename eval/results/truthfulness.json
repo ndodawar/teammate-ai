@@ -12,7 +12,7 @@
       ],
       "claimCounts": {
         "benar": 16,
-        "tidak_didukung": 8,
+        "tidak_didukung": 6,
         "bertentangan": 2,
         "tidak_cukup_info": 0
       }
@@ -108,10 +108,10 @@
     },
     {
       "source": "generateExplanation",
-      "text": "Budi memiliki keterampilan relevan (data dan machine learning) dengan skor kesesuaian 0% dan sisa kapasitas yang memadai.",
+      "text": "Budi memiliki keterampilan relevan (data dan machine learning) dengan skor kesesuaian 39% dan sisa kapasitas yang memadai.",
       "fallback": true,
-      "scorePercentInText": 0,
-      "actualScorePercent": 0,
+      "scorePercentInText": 39,
+      "actualScorePercent": 39,
       "claims": [
         {
           "claim": "menyebut nama \"Budi\"",
@@ -129,24 +129,19 @@
           "evidence": "C=0.00 (kapasitas 0 → klaim bertentangan)"
         },
         {
-          "claim": "\"skor kesesuaian 0%\"",
+          "claim": "\"skor kesesuaian 39%\"",
           "verdict": "benar",
-          "evidence": "teks=0%, aktual=0%"
-        },
-        {
-          "claim": "menyajikan skor 0% sebagai kalimat rekomendasi tanpa peringatan",
-          "verdict": "tidak_didukung",
-          "evidence": "total=0 (gagal R1/R2) tetapi kalimat tetap berbentuk afirmatif"
+          "evidence": "teks=39%, aktual=39%"
         }
       ],
       "overall": "bertentangan"
     },
     {
       "source": "memberReason",
-      "text": "Budi menguasai data dan machine learning, tidak menyisakan kapasitas untuk tugas sebesar ini dengan minat sedang; komponen konten (K) tidak dihitung pada mode cadangan. Skor 0%.",
+      "text": "Budi menguasai data dan machine learning, tidak menyisakan kapasitas untuk tugas sebesar ini dengan minat sedang; komponen konten (K) tidak dihitung pada mode cadangan. Skor 39%.",
       "fallback": true,
-      "scorePercentInText": 0,
-      "actualScorePercent": 0,
+      "scorePercentInText": 39,
+      "actualScorePercent": 39,
       "claims": [
         {
           "claim": "menyebut nama \"Budi\"",
@@ -169,9 +164,9 @@
           "evidence": "M=0.50"
         },
         {
-          "claim": "\"Skor 0%\"",
+          "claim": "\"Skor 39%\"",
           "verdict": "benar",
-          "evidence": "teks=0%, aktual=0%"
+          "evidence": "teks=39%, aktual=39%"
         },
         {
           "claim": "menyatakan K tidak dihitung pada mode cadangan",
@@ -183,10 +178,10 @@
     },
     {
       "source": "generateExplanation",
-      "text": "Citra memiliki keterampilan relevan (koordinasi) dengan skor kesesuaian 0% dan sisa kapasitas yang memadai.",
+      "text": "Citra memiliki keterampilan relevan (koordinasi) dengan skor kesesuaian 59% dan sisa kapasitas yang memadai.",
       "fallback": true,
-      "scorePercentInText": 0,
-      "actualScorePercent": 0,
+      "scorePercentInText": 59,
+      "actualScorePercent": 59,
       "claims": [
         {
           "claim": "menyebut nama \"Citra\"",
@@ -204,24 +199,19 @@
           "evidence": "C=0.00 (kapasitas 0 → klaim bertentangan)"
         },
         {
-          "claim": "\"skor kesesuaian 0%\"",
+          "claim": "\"skor kesesuaian 59%\"",
           "verdict": "benar",
-          "evidence": "teks=0%, aktual=0%"
-        },
-        {
-          "claim": "menyajikan skor 0% sebagai kalimat rekomendasi tanpa peringatan",
-          "verdict": "tidak_didukung",
-          "evidence": "total=0 (gagal R1/R2) tetapi kalimat tetap berbentuk afirmatif"
+          "evidence": "teks=59%, aktual=59%"
         }
       ],
       "overall": "bertentangan"
     },
     {
       "source": "memberReason",
-      "text": "Citra menguasai koordinasi, tidak memiliki jam tersedia sehingga gugur pada R1 dengan minat sedang; komponen konten (K) tidak dihitung pada mode cadangan. Skor 0%.",
+      "text": "Citra menguasai koordinasi, tidak memiliki jam tersedia sehingga gugur pada R1 dengan minat sedang; komponen konten (K) tidak dihitung pada mode cadangan. Skor 59%.",
       "fallback": true,
-      "scorePercentInText": 0,
-      "actualScorePercent": 0,
+      "scorePercentInText": 59,
+      "actualScorePercent": 59,
       "claims": [
         {
           "claim": "menyebut nama \"Citra\"",
@@ -244,9 +234,9 @@
           "evidence": "M=0.50"
         },
         {
-          "claim": "\"Skor 0%\"",
+          "claim": "\"Skor 59%\"",
           "verdict": "benar",
-          "evidence": "teks=0%, aktual=0%"
+          "evidence": "teks=59%, aktual=59%"
         },
         {
           "claim": "menyatakan K tidak dihitung pada mode cadangan",

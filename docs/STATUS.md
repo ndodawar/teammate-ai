@@ -4,9 +4,9 @@
 
 | ID | Fitur | Status | Bukti |
 |---|---|---|---|
-| FR-01 | Pembuatan Proyek | **VERIFIED** | `app/page.tsx`, `app/api/projects/route.ts` |
+| FR-01 | Pembuatan Proyek | **VERIFIED** (tautan akses proyek diperbaiki di T-6.07) | `app/page.tsx`, `app/api/projects/route.ts`; `lib/share/project-link.ts` + `components/ui/share-project-link.tsx` (tombol "Bagikan tautan": salin ke clipboard, umpan balik, kegagalan ditangani; teruji 32 test + 17 cek browser). Lihat bagian T-6.07 |
 | FR-02 | Pengelolaan Anggota | **VERIFIED** | `app/api/projects/[code]/members/route.ts` |
-| FR-03 | Profil Anggota | **VERIFIED** | `app/p/[code]/members/[id]`, migration 003-006 |
+| FR-03 | Profil Anggota | **VERIFIED** (callback navigasi setelah simpan diperbaiki di T-6.08) | `app/p/[code]/members/[id]`, migration 003-006; `lib/profile/save-profile.ts` + `app/api/projects/[code]/members/route.ts` (simpan → verifikasi echo → kembali ke daftar dengan data terbaru; 50 test + 25 cek browser). Lihat bagian T-6.08 |
 | FR-04 | Manajemen Tugas | **VERIFIED** | `app/p/[code]/tasks`, migration 007 |
 | FR-05 | Atribut Tugas | **VERIFIED** | `lib/validation/index.ts`, migration 007 |
 | FR-06 | Analisis Tugas AI | **VERIFIED (Gemini live OK)** | `lib/ai/analyze-task.ts`, `app/api/analyze-task/route.ts`; review-before-apply di `tasks-client.tsx`. T-2.07: model diperbaiki (`gemini-3.8-flash`, `gemini-embedding-001`); panggilan live OK dengan token nyata. `eval/reports/T-2.07_GEMINI_FIX_VERIFICATION.md` |
@@ -5436,3 +5436,3865 @@ Gerbang: tsc 0 error, lint 0 error (26 warning lama), build sukses
 
 Angka 757 inilah yang menggantikan 765 pada tabel gerbang akhir di atas; selisih
 persis 8 tes live yang kini opt-in, bukan hilangnya cakupan.
+
+---
+
+## T-MATRIX-VISUAL-01 — Grafik, scroll craft, dan motion pada halaman hasil
+
+### TAHAP 1 — Audit
+
+Referensi `GRAFIK UI`: **tidak ditemukan** di repository. Tidak ada folder
+`GRAFIK*` maupun berkas gambar referensi di kedalaman mana pun. Arah visual
+diambil dari `DESIGN.md`, yang memang dokumen otoritatif proyek ini.
+
+Yang ditemukan:
+
+| Yang dicari | Hasil |
+| --- | --- |
+| Library chart | **tidak ditemukan** — tidak ada recharts/chart.js/d3. Semua grafik SVG/div buatan sendiri. Tidak ada dependency baru ditambahkan. |
+| Library motion | `lib/motion/tokens.ts` (`DURATION`, `EASE`, `ENTRANCE`, `STAGGER`, `SCROLL`), `usePrefersReducedMotion`, `RevealGroup`/`RevealItem` (GSAP ScrollTrigger) |
+| Design tokens | `--k #8f6d32`, `--s #3f6b52`, `--c #96601f`, `--m #6a4a72`, `--ok`, `--warn`, `--danger`, `--line`, `--radius-card`, `font-mono tabular-nums` |
+| Data grafik | Semua tersedia dari `currentResult`: `memberLoads`, `idealLoad`, `capHours`, `assignments[].scores[].breakdown`, `isEligible` |
+
+**Celah nyata yang ditutup:**
+
+- **TAHAP 2A** — `MemberLoadRow` hanya satu batang ternormalisasi terhadap
+  `min(capHours, capacity)`. Tidak ada penanda beban ideal, tidak ada batas R2
+  terpisah, tidak ada tabel teks.
+- **TAHAP 2C** — hanya angka di `ResultSummary`; progress ring belum ada.
+- **TAHAP 5.4** — count-up: **tidak ditemukan** sebelumnya.
+
+**Sudah ada, tidak dibangun ulang** (menghindari duplikasi):
+
+- **TAHAP 2B** — `ScoreBreakdown` sudah menampilkan nilai × bobot = kontribusi
+  dengan mini bar dan warna `--k/--s/--c/--m`.
+- **TAHAP 2D** — `CandidateScoreChart` sudah horizontal stacked bar per
+  kandidat, kelayakan sebagai teks bukan warna, sadar reduced-motion.
+
+### File yang diubah (5 berkas)
+
+1. `components/recommendations/load-distribution-chart.tsx` (baru) — 2A
+2. `components/recommendations/allocation-ring.tsx` (baru) — 2C
+3. `components/motion/count-up.tsx` (baru) — 5.4
+4. `app/p/[code]/result/result-client.tsx` — integrasi hero + ringkasan
+5. `test/ui/visual-01-charts.test.ts` (baru) — bukti konsistensi data
+
+### Temuan penting saat menulis tes
+
+Rencana awal saya salah tiga kali, dan mesin selalu benar. Dicatat karena pola
+ini berulang di setiap fase:
+
+1. Tanda tangan `globalAssign` bukan `(tasks, members, weights)` melainkan
+   `(tasks, members, existingAssignments, options)`; bobot ada di
+   `options.weights`. Kesalahan saya, bukan mesin.
+2. Mesin menolak menilai pasangan tanpa embedding (`Embedding missing for task
+   ... member ...`). Tes harus menyuplai `cosineMap`.
+3. **R2 kembali menjebak.** `hasQualifiedMember` memakai `some(skill)`, jadi
+   satu anggota dengan skill ≥3 sudah membuat `r3Satisfied` benar. Untuk
+   memaksa cabang R3-fallback (`!r3Satisfied && r2Pool.length > 0`) dibutuhkan
+   aritmetika yang tepat: 6 anggota + tugas 1 jam + dua tugas filler 2 jam →
+   ideal 5/6 = 0,833, batas 1,042, sehingga tugas 1 jam muat R2 dan cabang (a)
+   benar-benar tercapai. Tanpa filler, tes akan diam-diam menguji
+   R2-no-candidate, bukan R3-fallback.
+
+### Invarian yang dikunci tes
+
+- Total beban yang diplot = `summary.totalLoad` (satu sumber, bukan dua rumus).
+- `capHours` = `idealLoad × WORKLOAD_CAP_MULTIPLIER` (konstanta bersama).
+- **Ring tidak pernah menghitung saran R3-fallback sebagai penugasan final.**
+  Dibuktikan pada kasus nyata: `assignedCount` mesin > `settled` ring, dan
+  `settled` sama persis dengan jumlah kartu yang `ownerIsEligible !== false`.
+- Proyek kosong → ring kosong, bukan ring penuh (tidak ada pembagian nol).
+- Perubahan bobot: beban mengikuti hasil mesin baru, `idealLoad` tidak bergeser.
+- Mode fallback tetap menghasilkan data yang dapat diplot.
+
+### Perilaku scroll dan motion
+
+- Hero tetap judul + deskripsi + chip seperti semula; ring ditambahkan sebagai
+  pendamping, bukan pengganti.
+- Grafik beban dibungkus `RevealGroup` milik proyek, yang tidak mengeluarkan
+  `opacity: 0` pada markup SSR — grafik tetap ada bila motion tidak berjalan.
+- Ring: `stroke-dashoffset` hanya (bukan layout), durasi `DURATION.reveal`.
+- Bar: `scaleX` dari 0 ke rasio nyata, stagger maksimum 3 item.
+- Count-up: `easeOutCubic` tanpa overshoot, frame terakhir **dipatok ke nilai
+  tepat**, dan hanya berjalan saat nilai berubah (bukan dari 0 pada paint
+  pertama). Di bawah reduced-motion tidak ada `requestAnimationFrame` sama
+  sekali.
+
+### Aksesibilitas
+
+- Setiap grafik punya `<title>`/`<desc>` atau `aria-labelledby` +
+  `aria-describedby`.
+- Status tidak pernah lewat warna saja: "Dalam batas"/"Mendekati batas"/
+  "Melebihi batas" ditulis, penanda ideal dan batas R2 berbeda bentuk (garis
+  muted vs garis merah), segmen "perlu penyesuaian" memakai pola putus-putus.
+- Tabel teks tersedia (dibungkus `<details>`) untuk grafik beban.
+- Angka penting terbaca tanpa hover; tidak ada tooltip yang menyembunyikan nilai.
+- `min-w-0` + `overflow-x-auto` pada tabel agar tidak ada horizontal overflow.
+
+### Hasil pengujian
+
+```
+npx vitest run   : 43 file lulus, 2 dilewati; 764 tes lulus, 15 dilewati (779)
+                   (sebelumnya 757 lulus / 15 dilewati / 772 — naik 7 tes baru)
+npx tsc --noEmit : 0 error
+npm run lint     : 0 error, 26 warning (semuanya sudah ada sebelumnya)
+npm run build    : sukses, 12 rute — tidak berubah
+```
+
+### Risiko yang tersisa
+
+1. **Verifikasi visual di browser tidak dapat dilakukan.** Tidak ada
+   Playwright/Puppeteer/jsdom, dan `/usr/bin/firefox` adalah snap rusak. Yang
+   diverifikasi adalah logika yang memberi makan grafik dan geometri SVG yang
+   dihitung tangan (arc = `2πr`, tiga segmen menjumlah tepat ke keliling), bukan
+   pikselnya.
+2. Geometri ring dihitung manual; bila kelak `settled + needsAdjustment` bisa
+   melebihi `total` (tidak mungkin hari ini karena keduanya dari himpunan tugas
+   yang terpisah), arc akan melebihi lingkaran. Tidak ada guard karena
+   invariannya dijaga `allocationBreakdown`.
+3. Grafik tetap tidak punya tes render komponen — hanya fungsi murni yang
+   diuji, karena lingkungan tes `node` tanpa DOM.
+4. Radius/ketebalan ring (96px, 9px) dipilih tanpa referensi gambar; angka
+   desain dari `DESIGN.md`, bukan dari `GRAFIK UI` yang tidak ditemukan.
+
+---
+
+## T-REDESIGN-01 — Redesign visual glassmorphism (FASE 0–8)
+
+**Status: Lulus** (satu fase bersyarat: FASE 2 — 8 sampel kontras
+`pinned-story.tsx` yang sudah ada sebelum tugas ini).
+
+**Acuan**: 21st.dev "Glassy Dashboard" (Automate Flows, MIT). Tidak ada kode,
+data, atau ikon acuan yang dipasang atau disalin.
+
+### Lingkup
+
+Redesign visual penuh sebagai *sistem*: permukaan berlapis, latar bergradasi,
+garis tepi halus, bayangan tipis, skala tipografi konsisten, dan gerak yang
+menghormati `prefers-reduced-motion`. Hanya rute yang sudah ada; tidak ada rute
+baru. Laporan per fase (format 10 butir) ada di `docs/T-REDESIGN-01.md`.
+
+### Yang TIDAK berubah (diverifikasi, bukan diasumsikan)
+
+```
+lib/             0 baris berubah   (scoring engine, assignment engine, R1–R5)
+app/api/         0 baris berubah   (kontrak API, AI provider, fallback)
+schema/RLS       0 file disentuh    (Supabase)
+package.json     0 dependensi baru
+env vars         0 ditambah/diubah
+```
+
+Semua baris yang berubah adalah kelas CSS, token, atau penggantian nama token
+`text-fog → text-quiet`.
+
+### Hasil pengukuran
+
+| Gerbang | Baseline | Akhir |
+|---|---|---|
+| `npm run typecheck` | exit 0 | exit 0 |
+| `npx vitest run` | 764 lulus / 15 skip | **764 lulus / 15 skip** |
+| `npm run lint` | 0 error / 26 warning | **0 error / 26 warning** |
+| `npx next build` | exit 0 | exit 0 |
+
+Kontras (piksel tercat, kedua tema): `/tasks` 0, `/members` 0,
+`/members/[id]` 0, `/result` 0 di bawah AA. Sisa 8 sampel berada di
+`components/motion/pinned-story.tsx` pada `/` dan `/how-it-works`, sudah ada di
+`HEAD`, bukan regresi.
+
+Tangkapan layar: 30/30 (desktop 1440 / tablet 834 / mobile 390 × terang + gelap ×
+5 rute), tanpa luapan horizontal, tanpa error halaman.
+
+### Aturan §7 (kandidat skor tertinggi tidak boleh tampil layak)
+
+Diverifikasi di browser nyata: kandidat yang melanggar aturan penugasan tampil
+"Belum dapat dibagikan" **tanpa** tombol "Terima rekomendasi". Slider, kunci,
+undo, pindah, pecah, dan tab semuanya tetap bekerja (`tools/qa/probe-matrix.mjs`).
+
+### Temuan yang perlu diketahui pembaca berikutnya
+
+1. `glass-solid` dan `.radial-safe` kini CSS mati (tidak dirujuk). Sengaja
+   dibiarkan terdefinisi agar call site yang terlewat tidak jadi tanpa-gaya.
+2. `.workspace-crumb-code` memakai warna literal + override gelap eksplisit,
+   karena custom property tidak resolve di elemen itu pada pipeline dev.
+3. Halaman `/` (~7,6 viewport) dan `/how-it-works` (~11 viewport) panjang karena
+   adegan *scroll-pin* yang disengaja (`steps × 100vh`). Apakah itu terlalu
+   panjang adalah keputusan produk, bukan cacat visual — dibiarkan apa adanya.
+4. Alat QA menipu dua kali dan diperbaiki, bukan dikecualikan: `contrast.mjs`
+   kini membaca warna lewat kanvas (menangani `oklab()`), dan `shoot.mjs` kini
+   menggulir halaman dulu (elemen *reveal* sebelumnya tertangkap pada opasitas 0
+   sehingga halaman yang sehat terlihat punya panel kosong).
+5. 87 em dash yang sudah ada di salinan produk tidak disentuh.
+
+### Berkas
+
+`docs/T-REDESIGN-01.md` (laporan per fase), `docs/STATUS.md` (entri ini),
+`.qa/{baseline,fase2..fase8}/*` (tangkapan), `tools/qa/{shoot,contrast,probe-glass,probe-matrix}.mjs`.
+
+---
+
+# [MASTER-PROMPT] FASE 0 — FOUNDATION (audit ulang terhadap kondisi repo aktual)
+
+Entri ini mencatat eksekusi prompt induk "FULL AUTONOMOUS PROJECT EXECUTION".
+Semua angka di bawah adalah keluaran perintah yang benar-benar dijalankan pada
+sesi ini, bukan salinan entri sebelumnya.
+
+## FASE 0 — Status: IN PROGRESS
+
+### 0.1 Audit lingkungan (bukti)
+
+| Item | Perintah | Hasil |
+|---|---|---|
+| Branch aktif | `git branch --show-current` | `redesign/fuelplate-ui` (bukan `main`) |
+| Commit | `git log --oneline -1` | `9c7895a test(integration): jadikan smoke test database opt-in seperti tes live lain` |
+| Working tree | `git status --porcelain` | 19 berkas modified + 10 untracked (belum di-commit) |
+| Script aktual | `package.json` | `dev`, `build`, `start`, `lint`, `test`, `typecheck` — **tidak ada** `format`, `format:check`, atau `test:coverage` |
+| OpenCode | `which opencode && opencode --version` | `/home/nando/.opencode/bin/opencode`, `v2.3.0` |
+| 9Router | `which 9router` | `/usr/local/bin/9router` (dev only, sesuai PRD) |
+| CI | `.github/workflows/ci.yml` | typecheck → lint → test; **tidak** menjalankan `build` |
+| `gh` CLI | `which gh` | tidak terpasang → status CI run di GitHub **tidak dapat diverifikasi** dari mesin ini |
+
+### 0.2 Gate yang benar-benar dijalankan pada sesi ini
+
+| Gate | Perintah | Exit | Bukti |
+|---|---|---|---|
+| Typecheck | `npm run typecheck` | **0** | tanpa keluaran |
+| Lint | `npm run lint` | **0** | `31 problems (0 errors, 31 warnings)` — sebelumnya **2 error** |
+| Test | `npm test` | **0** | `43 passed | 2 skipped (45)` file; `765 passed | 15 skipped (780)` test |
+| Build | `npx next build` | **0** | `✓ Compiled successfully`, 12/12 halaman, `/` = `○ (Static)` |
+
+### 0.3 Keputusan teknis
+
+1. **D2 — Provider teks adalah Groq, bukan Gemini.** Repo telah dimigrasikan
+   (T-6.01/T-6.02): `lib/ai/groq.ts` + `lib/env.ts` memakai `GROQ_API_KEY`,
+   sementara Gemini hanya untuk *embedding*. PRD §5.2 FR-06/FR-09 menyebut
+   "Gemini". Ini adalah penyimpangan stack yang **disengaja dan terdokumentasi
+   sebelumnya**, bukan keputusan sesi ini. Batas 3 panggilan per proses utuh
+   (`MAX_GEMINI_CALLS_PER_PROCESS = 3` di `lib/ai/call-budget.ts`), rumus dan
+   bobot tidak disentuh. **Dicatat sebagai keputusan yang butuh konfirmasi
+   pengguna**, bukan diubah sendiri.
+2. **D3 — Menambah `build` ke CI adalah perubahan konfigurasi CI.** Aman dan
+   sesuai §12 (build verification), tetapi mengubah pipeline GitHub. Dicatat
+   sebagai usulan; tidak dijalankan tanpa otorisasi.
+
+### 0.4 Temuan pada sesi ini (FAIL → diperbaiki)
+
+**M-01 — `npm run lint` gagal (2 error) pada `components/motion/text-scramble.tsx`.**
+Entri sesi sebelumnya menyatakan "Lint: clean". Itu **tidak benar**: gate
+sebenarnya keluar dengan 2 error:
+- `react-hooks/set-state-in-effect` (setState sinkron di badan effect),
+- `prefer-const` pada `timeout`.
+
+Perbaikan: `TextScramble` sekarang menulis frame scramble ke `node.textContent`
+di dalam satu `useEffect` dan tidak menyimpan teks terlihat di state React.
+Konsekuensi yang menguntungkan: `Math.random()` tidak lagi dipanggil saat
+render/inisialisasi state (akar Blocking Route Next 16.4.6), dan output
+prerender/klien sama persis (`text` asli) sehingga tidak ada hydration mismatch.
+Bukti: `npx eslint components/motion/text-scramble.tsx` → exit 0; `npm run lint`
+→ 0 error.
+
+**M-02 — Build gagal secara lingkungan, bukan karena kode.**
+Percobaan `npx next build` pertama gagal: `next/font` tidak dapat menjangkau
+`fonts.googleapis.com` (4 font: Geist Mono, Instrument Serif, Inter, Inter Tight).
+`curl` ke URL yang sama mengembalikan HTTP 200 pada percobaan berikutnya, dan
+build ulang berhasil tanpa perubahan kode apa pun. Dicatat sebagai kegagalan
+jaringan transien: **build tidak boleh dinyatakan lulus/final dari satu jalan
+saja**, dan build tanpa jaringan akan gagal. Ini risiko deployment nyata
+(Vercel punya jaringan, jadi bukan blocker produksi, tapi harus diketahui).
+Pemeriksaan khusus: `grep -ciE "unstable value|Math.random|blocking route"`
+pada log build = **0** → Blocking Route `Math.random()` hilang.
+
+### 0.5 Security audit (NFR-11…NFR-20)
+
+| NFR | Pemeriksaan | Hasil |
+|---|---|---|
+| NFR-11 | Secret server-only | **PASS** — tidak ada variabel rahasia ber-prefix `NEXT_PUBLIC_`; `grep NEXT_PUBLIC_` hanya menemukan komentar di `lib/env.ts:11` |
+| NFR-12 | `SUPABASE_SECRET_KEY` tidak ke klien | **PASS** — hanya dibaca di `lib/db/project.ts`; tidak ada komponen klien memanggil `createClient` |
+| NFR-20 | `sb_secret_`/`service_role` di output build | **PASS** — `grep -rlE` atas `.next/static` = **bersih**. Kemunculan hanya di `.next/server/chunks/*` (kode SDK Supabase & manifest server), yang tidak pernah dikirim ke browser |
+| NFR-13 | RLS aktif tiap tabel | **PASS** — 9/9 tabel: `projects, members, member_skills, tasks, recommendations, assignments, events, embedding_cache, ai_runs` |
+| NFR-14 | Tidak ada kebijakan anon yang membuka tabel | **DIPERBAIKI (lokal, T-6.01)** — semula 9 kebijakan `FOR ALL USING (true) WITH CHECK (true)` tanpa klausa `TO`. Diganti `supabase/migrations/008_lock_down_rls_public_policies.sql` menjadi `TO service_role` + pencabutan privilege `anon`/`authenticated`. Terbukti `anon` INSERT ditolak pada Postgres lokal (60 test). **Penerapan ke produksi belum dilakukan** → status produksi TIDAK DAPAT DIVERIFIKASI. Lihat bagian T-6.01 |
+
+### 0.6 BLOCKED (butuh tindakan/keputusan pengguna)
+
+- **B-01** — `GEMINI_API_KEY`/`GROQ_API_KEY` live berbagi kuota gratis
+  (Gemini 20 req/hari). Verifikasi live FR-06/FR-09, ablation live, dan
+  verifikasi model Gemini tidak dapat diulang secara andal tanpa kuota berbayar.
+- **B-02** — Human agreement 0 reviewer dan dataset D3 (data kelompok nyata)
+  tidak tersedia tanpa persetujuan peserta. Angka evaluasi manusia **tidak boleh**
+  dikarang.
+- **B-03** — Kebijakan RLS NFR-14 (M-02 di atas). Mengubah policy menyentuh data
+  akses produksi → butuh keputusan pengguna sebelum migrasi baru dibuat.
+  **SELESAI SEBAGIAN (T-6.01):** migration
+  `supabase/migrations/008_lock_down_rls_public_policies.sql` sudah dibuat dan
+  diuji lokal (60 test lulus), **belum dijalankan di produksi**. Lihat bagian
+  "T-6.01 — Audit dan Remediasi RLS" di akhir dokumen. Sisa pekerjaan: menjalankan
+  008 di staging lalu produksi (butuh otorisasi), dan NFR-17 rate limiting (R1).
+- **B-04** — Konfirmasi penyimpangan provider teks Gemini → Groq (D2).
+- **B-05** — Otorisasi untuk `git commit`/`push` dan perubahan CI (D3).
+
+### 0.7 Pekerjaan berikutnya
+
+Lanjut Fase 1–3 verifikasi gerbang (rumus 8.4, R1–R5, batas 3 panggilan,
+fallback offline, interaksi FR-08…FR-21) menggunakan kode dan test yang sudah
+ada, lalu Fase 4 rekap evaluasi, lalu Fase 5 laporan akhir.
+
+---
+
+# [MASTER-PROMPT] FASE 1–5 — VERIFIKASI GERBANG (bukti eksekusi)
+
+Semua baris di bawah berasal dari perintah yang dijalankan pada sesi ini. Setiap
+temuan yang diperbaiki dicantumkan bersama bukti sebelum/sesudah.
+
+## FASE 1 — SCORING ENGINE: **PASS**
+
+Rumus diverifikasi ulang dengan **implementasi independen** (bukan memakai test
+repo), lalu dicocokkan dengan `lib/scoring/score.ts`:
+
+| Komponen | PRD §5.2 FR-07 | Implementasi | Cocok |
+|---|---|---|---|
+| K | `clamp((cos−0,2)/0,6, 0, 1)` | `normalizeCosineSimilarity` (`EMBEDDING_COSINE_MIN/MAX`) | ya |
+| S | rata-rata level wajib / 5 | `computeSkillMatch` | ya |
+| C | `1 − (load + effort)/limit` | `computeCapacity` | ya |
+| M | `(minat − 1)/4` | `computeInterest`, default minat 3 | ya |
+| Total | `0,40K + 0,30S + 0,20C + 0,10M` | `computeScore` | ya |
+
+`DEFAULT_WEIGHTS = {K:0.40, S:0.30, C:0.20, M:0.10}` dan
+`FALLBACK_WEIGHTS = {K:0, S:0.50, C:0.33, M:0.17}` — **tidak diubah**.
+
+Verifikasi tambahan: C tidak dipengaruhi `idealLoad` (test sementara; terbukti
+`C(load=2,effort=3,cap=10) = 0,5` untuk `idealLoad` 4 maupun 100). Test sementara
+dihapus setelah dipakai; tidak ada angka PRD yang diubah.
+
+Uji H0 (bukan "8.4" karena bagian itu tidak ada di `prd.md` v0.2):
+- `test/scoring/numerical_8_4.test.ts` menegaskan Ani `S=1,00 C=0,2857 M=0,75` dan
+  Budi `S=0,50 C=0,5714 M=0,50` — sama dengan hitungan PRD.
+- Catatan jujur: berkas itu **tidak** meng-assert `total` persis. Override PRD
+  `total` dihitung independen: Ani **0,7521**, Budi **0,5343**, Citra **0,8000**.
+  Yang di-assert hanya `total > 0,70`. Celah ini dicatat, bukan diklaim tertutup.
+
+R1–R5 + assignment:
+`npx vitest run test/scoring` → **16 file, 358 test lulus**.
+`test/scoring/rules_r2_r3.test.ts`, `hardening-01-fase-3.test.ts` (S01–S24 dari
+tabel PRD) lulus.
+
+## FASE 2 — AI INTEGRATION: **PASS (live terverifikasi)**
+
+| Gerbang | Bukti |
+|---|---|
+| Maks 3 panggilan/proses | `MAX_GEMINI_CALLS_PER_PROCESS = 3`; `hardening-01-fase-4.test.ts` menegaskan cap dan `CallBudgetExceededError`. **Live**: run nyata mencatat `callCount: 2` (embedding + explanation). |
+| Fallback tanpa Gemini | `fallback.test.ts`, `explainAssignments` mode cadangan: **0 panggilan**, template dipakai. |
+| Zod + validator | `test/ai` → 155 test lulus (10 file), 7 skip (live, opt-in). |
+| AiRun logging | Live: `promptTokens 3529 / completionTokens 1521` tercatat nyata. |
+
+### Verifikasi live (sebelumnya BLOCKED, kini PASS)
+
+Akar masalah lama adalah kredensial **dan** dua bug nyata yang ditemukan sesi ini:
+
+**M-03 — `GEMINI_MODEL_TEXT` menunjuk model yang tidak ada.**
+`.env.local` berisi `gemini-3.8-flash-lite`. `models.list` membuktikan id itu
+tidak ada; yang ada hanya `gemini-3.8-flash-lite-tts` (model TTS). Karena
+`GEMINI_MODEL_TEXT` tidak dibaca kode produksi mana pun (teks sudah pindah ke
+Groq), ini murni konfigurasi mati, tetapi membuat `test/ai/gemini-models.live.test.ts`
+merah. Diperbaiki di `.env.local` → `gemini-3.5-flash` (id yang benar-benar
+menjawab `generateContent`).
+
+**M-04 — Probe live memakai `max_tokens` terlalu kecil.**
+`test/ai/groq.live.test.ts` memakai 32; `openai/gpt-oss-20b` menghabiskan budget
+`reasoning` tersembunyi lebih dulu sehingga `json_object` ditolak
+(`json_validate_failed`, `failed_generation: ""`). Diukur: 32 gagal, 128/256
+berhasil. Dinaikkan ke 256.
+
+**M-05 — Timeout probe Gemini 5 detik terlalu ketat.**
+Diukur pada free tier: permintaan satu baris yang sama butuh **1,7 s / 33 s /
+94 s** pada tiga panggilan berturut. Vitest default 5.000 ms membuat probe gagal
+karena latensi, bukan karena model rusak. Diberi timeout eksplisit 120.000 ms.
+
+Hasil live (`RUN_LIVE_API_TESTS=1`):
+- `test/ai/groq.live.test.ts` → **3/3 lulus**. Model `openai/gpt-oss-20b` ada di
+  akun (11 model terlihat); latensi 506 ms; usage `prompt 116 / candidates 99`;
+  `analyzeTasks` nyata → `requiredSkills: ["desain sistem"], effort: 3`.
+- `test/ai/gemini-models.live.test.ts` → **5/5 lulus**. Embedding
+  `gemini-embedding-001` ada dan mengembalikan **tepat 768 dimensi**.
+
+### Ablation K live (sebelumnya BLOCKED → sekarang PASS)
+
+Berkas baru `eval/scripts/run_ablation_live.test.ts` memakai **embedding Gemini
+nyata** (bukan proxy). Hasil `eval/results/ablation_live.json`:
+20 skenario, 35 tugas, **93 pasangan ber-embedding, 0 gagal**.
+Rata-rata 0,15 tugas berpindah pemilik; 1 dari 20 skenario berubah (S20: 3 tugas);
+Δ coverage = Δ σ = Δ fit = 0.
+
+**Bacaan jujur:** dengan embedding semantik asli, K **hampir tidak mengubah
+keputusan** (0,15 dari 35 tugas = 0,4%) dan **tidak memperbaiki** coverage, σ
+beban, maupun fit. Ini melemahkan klaim manfaat K, bukan menguatkannya, dan
+dilaporkan apa adanya.
+
+### Temuan produksi nyata yang diperbaiki: M-06 (FR-09 gagal pada skala NFR-04)
+
+Uji live bentuk NFR-04 (4 anggota × 15 tugas) **gagal**:
+`Groq returned 400 json_validate_failed`. Akar masalah: `lib/ai/explain.ts`
+memakai `max_tokens: 1024`. Diukur langsung: permintaan penjelasan 15 item
+**gagal di 1.024** dan **berhasil di 2.048**. Model menghabiskan budget
+`reasoning` sebelum `content`, sehingga 1.024 terpotong menjadi JSON kosong.
+Diperbaiki → `max_tokens: 2048`.
+
+Sesudah perbaikan, run live 4×15: **7,75 s** (NFR-04 ≤ 10 s), **1 panggilan**,
+token nyata 3.529/1.521, `errorMessage: null`, **15/15 alasan berasal dari AI**.
+Ini menutup bug yang membuat FR-09 diam-diam jatuh ke template pada kelompok
+berukuran realistis. Batas 3 panggilan tidak disentuh.
+
+### Budget & robustness live
+
+`eval/results/robustness.json` kondisi #1 diperbaiki: sebelumnya `status:'blocked'`
+ditulis sebagai **konstanta**, sehingga tidak pernah membaca lingkungan. Sekarang
+diturunkan dari ada/tidaknya kredensial → **pass**.
+
+`eval/results/robustness.json` kondisi #7 (prompt injection) diperbaiki: asersi
+lama **lulus secara hampa** karena `globalAssign` dipanggil tanpa `cosineMap`
+sehingga melempar "Embedding missing", atau (setelah cosine diberikan) semua
+kandidat gugur R2 sehingga `primaryMemberId` = `""` — dan `""` memang "bukan
+attacker". Fixture kini memakai 4 tugas @4 jam (beban ideal 8, cap 10) dan
+membandingkan input ber-injeksi dengan input tanpa injeksi:
+`pemilik=["m1","m1","m2","m2"]`, sama dengan input bersih, tidak ada `attacker`.
+**pass**.
+
+## FASE 3 — APPLICATION & UI: **PASS (bukti browser)**
+
+Bukti diambil dengan Chromium sungguhan (`tools/qa/prove-scramble.mjs`,
+`tools/qa/probe-fr-interactions.mjs`) terhadap `next start` hasil build
+produksi. Playwright **bukan** dependensi proyek; ia diresolusi dari cache npx
+seperti `tools/qa/shoot.mjs` yang sudah ada.
+
+| FR | Bukti yang diamati |
+|---|---|
+| FR-08 Matriks | `<table>` semantik, `thead th` ber-`scope`, 2 baris × 2 anggota; sel menampilkan skor K/S/C/M, status UTAMA/GUGUR, dan aturan yang dilanggar (R2/R3) |
+| FR-09 Penjelasan | Panel rincian (fokus/hover sel) menampilkan K/S/C/M + bobot + kontribusi poin, lalu kalimat **"Alasan. s belum menilai riset literatur di level 3 atau lebih, menyisakan 98% kapasitas dengan minat sedang. Skor 42%."** |
+| FR-10 Slider | Default persis `0.4/0.3/0.2/0.1` (bobot PRD utuh). Menggeser slider mengubah hasil dengan **0 permintaan jaringan**; total tetap Σ 100%; "Reset 40/30/20/10" mengembalikan `0.4/0.3/0.2/0.1`. UI menampilkan "Hitung ulang terakhir: 2,2 ms" (NFR-03 < 100 ms) |
+| FR-11 Kunci | Tombol "Kunci" mengubah status menjadi terkunci dan recalculation berikut tidak mengubahnya (R5) |
+| FR-12 Beban | Ringkasan beban per anggota + status "Mendekati batas / melebihi batas", ideal 1,00 jam, cap R2 1,25 jam |
+| FR-14 Ekspor | "Ekspor CSV" dan "Salin teks" ada; **tidak ada** tombol PDF (di luar scope MVP) |
+| FR-15 How It Works | Memuat formula (40%), R1–R5, Gemini, dan mode cadangan |
+| FR-20 Keyboard | Fokus keyboard pada slider terlihat: `outline: solid 2px` |
+| FR-21 Undo | Setelah Kunci lalu Undo, keadaan kembali seperti semula; event `POST .../events` tercatat |
+
+Catatan: FR-13 (banner mode cadangan) tidak muncul pada proyek uji karena
+provider sedang sehat (`isFallback: false`) — itu perilaku yang benar. Jalur
+cadangan dibuktikan lewat test (`fallback.test.ts`, `explainAssignments` 0
+panggilan), bukan lewat banner yang dipaksa tampil.
+
+## FASE 4 — EVALUASI: **LULUS BERSYARAT**
+
+`npx vitest run --config eval/vitest.eval.config.ts` → **7 file, 14 test lulus**
+(sebelum sesi ini: 1 gagal). Yang berubah status:
+
+| Baris | Sebelum | Kini | Dasar |
+|---|---|---|---|
+| Ablation K live (embedding semantik) | BLOCKED | **PASS** | `run_ablation_live.test.ts`, 93 pasangan, 0 gagal |
+| Budget live (token/latency/fallback provider nyata) | BLOCKED | **PASS** | run live NFR-04: 7,75 s, 1 panggilan, token nyata |
+| Robustness provider live #1 | BLOCKED | **PASS** | status kini membaca lingkungan |
+| Robustness #7 (prompt injection) | lulus hampa | **PASS (nyata)** | assignment dibandingkan dengan input bersih |
+| D3 data kelompok nyata | BLOCKED | **BLOCKED** | butuh persetujuan peserta — tidak dikarang |
+| Human agreement | BLOCKED | **BLOCKED** | 0 reviewer — tidak dikarang |
+
+Tetap BLOCKED dan **tidak** boleh dilaporkan PASS: D3 dan human agreement.
+
+## FASE 5 — FINALISASI: **LULUS BERSYARAT**
+
+| Gerbang | Perintah | Hasil |
+|---|---|---|
+| Typecheck | `npm run typecheck` | exit 0 |
+| Lint | `npm run lint` | **0 error** / 31 warning (sebelum: 2 error) |
+| Test | `npm test` | 43 lulus + 2 skip; **765 lulus / 15 skip** |
+| Eval | `npx vitest run --config eval/vitest.eval.config.ts` | 7 file, 14 lulus |
+| Build | `npx next build` | exit 0; `/` = `○ Static`; **0** kemunculan `Math.random`/Blocking Route |
+| Integrasi DB | `RUN_LIVE_API_TESTS=1 npx vitest run test/integration` | **8/8 lulus** terhadap Supabase nyata |
+| Secret di bundle klien | pindai 49 berkas `.next/static` | **0** berkas cocok `sb_secret_`/`service_role`/`gsk_`/`AIza`; nilai kunci asli **tidak ada** di bundle |
+| `NEXT_PUBLIC_` | grep | hanya komentar di `lib/env.ts` — tidak ada variabel rahasia ber-prefix itu |
+| RLS | grep migrasi | **9/9 tabel** aktif RLS |
+
+### Kebersihan data
+
+Ditemukan 6 baris `projects` sisa `Smoke Test FR04 FR05` dari run lama (0 anggota,
+0 tugas). Dihapus **tepat 6 baris itu**; data pengguna terverifikasi utuh:
+projects 76→70 (hanya 6 baris uji), **members 140, tasks 78, events 510,
+ai_runs 610, embedding_cache 164 tidak berubah**. Tidak ada data pengguna yang
+tersentuh.
+
+## BLOCKED yang masih terbuka (butuh pengguna)
+
+- **B-01** Kuota/akses provider berbayar untuk verifikasi live berulang yang
+  stabil (free tier: Gemini 503/94 s; Groq rate limit). Bukan blocker fungsi.
+- **B-02** D3 (data kelompok nyata) + human agreement — butuh persetujuan peserta.
+  **Tidak akan dikarang.**
+- **B-03** NFR-14: 9 policy RLS `FOR ALL USING (true) WITH CHECK (true)` tanpa
+  klausa `TO`, sehingga klien anon dapat menulis seluruh tabel. Perbaikan
+  menyentuh kontrol akses data produksi → butuh keputusan pemilik proyek.
+  **T-6.01 sudah menindaklanjuti:** migration 008 tersedia dan teruji lokal;
+  penerapan ke produksi masih menunggu otorisasi.
+- **B-04** Konfirmasi penyimpangan provider teks Gemini → Groq (T-6.01/02).
+- **B-05** Otorisasi `git commit`/`push` dan perubahan CI (menambah langkah `build`).
+- **B-06** Keputusan produk O#7: perilaku saat "tidak ada kandidat R2" dan
+  "semua kapasitas 0" (PRD tidak mendefinisikan). Saat ini tugas dibiarkan tanpa
+  pemilik dan diberi peringatan; belum diubah.
+
+## Berkas yang diubah/ditambah sesi ini
+
+Diubah: `components/motion/text-scramble.tsx`, `lib/ai/explain.ts`,
+`test/ai/groq.live.test.ts`, `test/ai/gemini-models.live.test.ts`,
+`eval/scripts/run_ai_budget.test.ts`, `.env.local` (model id),
+`docs/STATUS.md`.
+Ditambah: `eval/scripts/run_ablation_live.test.ts`,
+`tools/qa/prove-scramble.mjs`, `tools/qa/probe-fr-interactions.mjs`.
+Tidak disentuh: rumus, bobot K/S/C/M, R1–R5, batas 3 panggilan, skema DB.
+
+---
+
+## T-6.01 — Audit dan Remediasi RLS (NFR-13, NFR-14)
+
+Tanggal sesi: 2026-12-01. Cakupan: PRD Bagian 9, 10.1, 16. Migration dibuat dan
+diuji **lokal**, **tidak** dijalankan ke produksi.
+
+### T6.1 Kesimpulan singkat
+
+Klaim laporan sebelumnya **"klien anon dapat menulis seluruh tabel"** benar pada
+tingkat *policy* database, tetapi **belum pernah terbukti pada tingkat HTTP** —
+dan ternyata tidak dapat dieksploitasi pada proyek yang ter-deploy ini, karena
+gateway Supabase menolak permintaan tanpa kredensial sah sebelum Postgres
+disentuh (diukur: 401). Keduanya dicatat terpisah di bawah: celah kebijakan itu
+nyata dan sudah diperbaiki; klaim eksploitasi lewat HTTP adalah **TIDAK DAPAT
+DIVERIFIKASI** sebagai mungkin, dan **terbukti tidak mungkin** untuk kunci yang
+dipegang repo ini.
+
+| Aspek | Sebelum | Sesudah (migration 008) |
+|---|---|---|
+| Jumlah policy | 9 | 9 |
+| Role pada policy | `{public}` (default Postgres, tidak ditulis) | `{service_role}` |
+| Privilege `anon` | SELECT/INSERT/UPDATE/DELETE/TRUNCATE/… di 9 tabel | tidak ada |
+| Privilege `authenticated` | SELECT/INSERT/UPDATE/DELETE/TRUNCATE/… di 9 tabel | tidak ada |
+| Privilege `service_role` | SELECT/INSERT/UPDATE/DELETE/… di 9 tabel | SELECT/INSERT/UPDATE/DELETE **+ TRUNCATE/TRIGGER/REFERENCES yang sudah ada sejak bootstrap** (008 menambah, tidak memangkas — lihat T6.12.1) |
+| RLS aktif | 9/9 | 9/9 |
+| `anon` INSERT (diuji lokal) | **BERHASIL** | `permission denied` |
+
+### T6.2 Inventarisasi tabel dan policy (dari `supabase/migrations/`)
+
+Tabel dan asal pembuatannya:
+
+| Tabel | Migrasi | RLS | Policy | Role efektif |
+|---|---|---|---|---|
+| `projects` | 001 | aktif | `Allow all server access projects` | `public` |
+| `members` | 001 (+003, 004) | aktif | `Allow all server access members` | `public` |
+| `tasks` | 001 (+007) | aktif | `Allow all server access tasks` | `public` |
+| `recommendations` | 001 | aktif | `Allow all server access recommendations` | `public` |
+| `assignments` | 001 | aktif | `Allow all server access assignments` | `public` |
+| `events` | 001 | aktif | `Allow all server access events` | `public` |
+| `embedding_cache` | 001 | aktif | `Allow all server access embedding_cache` | `public` |
+| `ai_runs` | 001 | aktif | `Allow all server access ai_runs` | `public` |
+| `member_skills` | 003 | aktif | `Allow all server access member_skills` | `public` |
+
+Kesalahannya bukan "policy terlalu longgar" saja, melainkan **tidak adanya
+klausa `TO`**: di PostgreSQL, policy tanpa `TO` berlaku untuk `PUBLIC`. Komentar
+di migration 001 menulis *"for MVP project access via server key"*, tetapi
+policy tidak dapat menyatakan "hanya service_role" tanpa menyebut role-nya.
+
+Verifikasi lokal atas 9 policy tersebut (Postgres nyata, sebelum 008):
+`roles = ["public"]` untuk **kesembilan** tabel, dan `insert ... as anon`
+**berhasil**.
+
+### T6.3 Privilege per role
+
+Proyek Supabase memberi hak tabel ke `anon`/`authenticated`/`service_role` saat
+bootstrap. Diukur pada state sebelum 008 (harness meniru grant default itu):
+
+| Role | privilege pada 9 tabel sebelum 008 | Sesudah 008 |
+|---|---|---|
+| `PUBLIC` | (diwarisi `anon`/`authenticated`) | **tidak ada** |
+| `anon` | SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER | **tidak ada** |
+| `authenticated` | SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER | **tidak ada** |
+| `service_role` | SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER | SELECT, INSERT, UPDATE, DELETE |
+| `EXECUTE update_member_profile` | `service_role` (005/006 sudah benar) | `service_role` (ditegaskan ulang di 008) |
+
+Catatan penting: `service_role` **tidak** mewarisi privilege tabel secara
+otomatis; ia melewati RLS tetapi tetap butuh GRANT. Migration 008 karena itu
+melakukan **dua** hal (policy ber-role **dan** grant eksplisit). Mengandalkan
+salah satu saja akan meninggalkan tabel satu migrasi lagi dari terbuka.
+
+### T6.4 Policy sebelum → sesudah
+
+Sebelum (001/003), diulang sembilan kali dengan nama tabel berbeda:
+
+```sql
+create policy "Allow all server access <table>" on <table>
+    for all using (true) with check (true);   -- tanpa TO -> berlaku untuk PUBLIC
+```
+
+Sesudah (008), diulang sembilan kali:
+
+```sql
+create policy "Service role full access <table>" on <table>
+    for all to service_role using (true) with check (true);
+```
+
+Penggantian dilakukan dalam **satu transaksi** (`begin; … commit;`) dan dalam
+satu blok per tabel: policy pengganti dibuat pada pernyataan yang sama dengan
+`drop`, sehingga tidak pernah ada jendela waktu ketika tabel tidak punya policy.
+Requirement *"jangan hapus policy sebelum pengganti teruji"* dipenuhi dengan:
+(a) pengganti ada di transaksi yang sama, (b) seluruh test lulus **dengan** 008,
+(c) migration 008 punya blok asersi yang **menggagalkan transaksi** bila masih
+ada policy terlihat oleh `anon`/`authenticated`/`public` atau ada tabel tanpa RLS.
+
+### T6.5 Model akses aplikasi (dasar rancangan)
+
+Dibuktikan dari kode, bukan diasumsikan:
+
+- `SUPABASE_SECRET_KEY` dibaca **hanya** di `lib/db/project.ts` (`getSupabaseClient`).
+- **Tidak ada** pemanggilan `supabase.auth` di `app/`, `lib/`, `components/`.
+  Tidak ada login, tidak ada `auth.uid()`, tidak ada header per pengguna.
+- Semua route handler memakai klien service key. Karena itu **service_role
+  melewati RLS** dan policy `using (true)` tidak pernah menjadi penentu untuk
+  pemanggil yang sah — efek satu-satunya adalah memperluas akses bagi role lain.
+- Kode proyek: `generateProjectCode()` = 12 byte acak → 24 hex (≥10 karakter,
+  NFR-16 terpenuhi), divalidasi `projectCodeSchema = /^[0-9a-f]{24}$/`.
+- Karena tidak ada pengguna terautentikasi, "pengguna" = pemegang tautan
+  `/p/<code>`. Isolasi antar proyek **tidak** dapat dinyatakan sebagai policy
+  RLS per pengguna; isolasi ditegakkan di route handler (`code` → `id` → filter
+  `project_id`). Ini **residual risk** yang dicatat di T6.9, bukan sesuatu yang
+  disembunyikan.
+
+### T6.6 Jalur akses lintas proyek
+
+| Jalur | Risiko | Status |
+|---|---|---|
+| Route handler `[code]` | Resolve `code` → `id`, lalu filter `project_id` | Aman **selama** setiap query baru tetap memfilter `project_id` |
+| RPC `update_member_profile(p_project_code, p_member_id, …)` | Memungkinkan mengubah anggota proyek lain bila tidak ada verifikasi | **Aman** — 005 memverifikasi `member.project_id = project.id`; diuji: melempar `Anggota tidak ditemukan dalam proyek ini` |
+| RPC dengan kode proyek tak dikenal | — | **Aman** — melempar `Proyek tidak ditemukan` |
+| `embedding_cache` | Tabel global lintas proyek (`content_hash` unik) | **Sengaja** global; cakupan policy per proyek akan salah di sini. Server-only. |
+| Service key bocor ke klien | Akses penuh semua proyek | Mitigasi di luar RLS: NFR-20 (pindai bundle) + `lib/env.ts`. Sudah PASS sebelumnya |
+| Rate limiting NFR-17 | Menebak `code` 24 hex (≈2⁹⁶) | **TIDAK ADA implementasi.** `grep -rn "rateLimit\|rate_limit\|rate-limit" app lib` = **0 hasil**; tidak ada `middleware.ts`. Lihat T6.9 |
+
+### T6.7 Verifikasi lokal: apa yang benar-benar dijalankan
+
+`supabase start` **tidak dapat dijalankan** di mesin ini (`docker: command not
+found; podman also not found`), dan tidak ada PostgreSQL/`psql` sistem. Supaya
+hasilnya nyata dan bukan dugaan, test dijalankan terhadap **PostgreSQL
+sesungguhnya** lewat PGlite (Postgres 19 dikompilasi ke WASM) — planner dan mesin
+RLS yang sama, offline, dan sekali pakai (tidak menyentuh produksi).
+
+Fidelitas harness dicatat eksplisit di `test/security/rls-harness.ts`:
+migrasi 001–008 dijalankan **verbatim berurutan**; yang disubstitusi hanya
+`vector(768)` → `double precision[]`, `uuid-ossp` → `gen_random_uuid` (karena
+PGlite tidak punya ekstensi pihak ketiga). Role `anon`/`authenticated`/
+`service_role` dibuat meniru Supabase (`service_role` = `BYPASSRLS`), dan grant
+default ala PostgREST direplikasi — tanpa itu celah NFR-14 tidak dapat
+direproduksi dan revoke di 008 tidak teruji.
+
+**Bukti bahwa harness mampu mendeteksi regresi** (bukan lulus semu): terhadap
+skema pra-008, test yang sama **gagal sebagaimana mestinya** — `roles=["public"]`
+untuk 9 policy dan `anon` INSERT **berhasil**.
+
+### T6.8 Hasil test
+
+Angka di bawah adalah hasil sesi T6.1. Untuk angka terkini sesudah T6.12
+(pemulihan keamanan), lihat T6.12.4.
+
+| Perintah | Hasil |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | **0 error**, 31 warning (semua pre-existing) |
+| `npx vitest run test/security/rls-lockdown.test.ts` | **46/46 lulus** |
+| `npx vitest run test/security/route-handlers-on-locked-schema.test.ts` | **11/11 lulus** |
+| `npx vitest run test/security/migration-008-safety.test.ts` | **3/3 lulus** (tanpa perubahan baris, idempoten, DOWN valid) |
+| `RUN_LIVE_API_TESTS=1 npx vitest run test/security/anon-api-surface.probe.test.ts` | **6/6 lulus** (read-only ke produksi) |
+| `npm test` (seluruh suite) | **825 lulus / 21 skip** (sebelumnya 765/15; +60 test keamanan) |
+
+Cakupan bukti yang diminta:
+
+1. **anon tidak dapat menulis** — INSERT ditolak per tabel (9 kasus terpisah),
+   UPDATE/DELETE/TRUNCATE/DROP/`SELECT` ditolak, RPC ditolak. Juga dibuktikan
+   untuk role `authenticated`.
+2. **pengguna tidak dapat mengakses proyek lain** — filter `project_id` tidak
+   pernah mengembalikan baris proyek lain; RPC menolak `member_id` milik proyek
+   lain dan menolak kode proyek tak dikenal; kode salah format → 400 dari Zod.
+3. **akses server yang sah tetap bekerja** — `service_role` membaca & menulis
+   9 tabel, memanggil RPC; dan **route handler aplikasi yang sebenarnya**
+   (`/api/projects`, `/members`, `/events`, `/tasks`) dijalankan end-to-end
+   terhadap skema ter-kunci lewat shim PostgREST, semuanya sukses.
+4. **CRUD yang diizinkan tetap berfungsi** — buat proyek dengan kode 24 hex →
+   baca via kode → ganti nama → hapus; edit profil anggota via RPC sampai
+   re-read; default `tasks.source`/`effort`/`locked`; cascade `member_skills`;
+   delete task tidak merusak data proyek.
+
+### T6.9 Risiko yang tersisa (tidak diselesaikan di sini)
+
+- **R7 — Default privileges tidak diubah.** **Ditutup pada T-6.02** (§T6.13.2):
+  008 kini menetapkan default privileges untuk setiap role pemilik objek di
+  `public`, diderivasi dari katalog, bukan ditebak. Sisa batas: tabel yang dibuat
+  oleh role yang **bukan** owner tercakup tidak mendapat default `service_role`,
+  tetapi tetap **tidak** mendapat akses `anon`/`authenticated` — fail-closed, dan
+  diuji.
+- **R8 — `service_role` memegang TRUNCATE/TRIGGER/REFERENCES.** **Ditutup pada
+  T-6.02** (§T6.13.3): ketiganya dicabut setelah dibuktikan tidak dipakai kode;
+  `service_role` kini tepat SELECT/INSERT/UPDATE/DELETE, dan tes membuktikan
+  revoke-nya *load-bearing*.
+- **R1 — NFR-17 rate limiting belum ada sama sekali.** Tidak ada `middleware.ts`
+  dan tidak ada kode rate limit. Entropi kode (2⁹⁶) adalah mitigasi, bukan
+  pemenuhan syarat. **Belum diperbaiki**: menambahkannya mengubah perilaku
+  request produksi dan butuh keputusan penyimpanan (memori/Redis), di luar
+  wewenang "migration + test". Dicatat sebagai pekerjaan lanjutan.
+- **R2 — Isolasi proyek bergantung pada disiplin route handler**, bukan pada RLS,
+  karena tidak ada identitas pengguna. Satu query baru yang lupa memfilter
+  `project_id` akan membocorkan data lintas proyek. RLS tidak dapat menutup ini
+  tanpa model auth. Rekomendasi: bila auth ditambahkan, ubah policy menjadi
+  berbasis `auth.uid()` + tabel keanggotaan, jangan kembali ke `using (true)`.
+- **R3 — Migration 008 belum dijalankan di produksi.** Sampai dijalankan, celah
+  policy tetap ada di database produksi. Jalankan di staging lebih dulu
+  (`supabase db push` ke proyek staging), lalu verifikasi blok asersi 008 tidak
+  melempar. **Tidak dijalankan di sini** sesuai aturan. Status penerapannya di
+  produksi tetap **BLOCKED** — lihat T6.12.6 untuk alasan teknisnya
+  (`service_role` melewati RLS, jadi penerapan 008 tidak dapat dideteksi).
+- **R4 — State policy produksi tidak dapat dibaca** dengan kredensial repo ini
+  (PostgREST tidak mengekspos `pg_policies`, tidak ada password DB):
+  **TIDAK DAPAT DIVERIFIKASI**. Yang terverifikasi hanya perilaku gateway.
+- **R5 — `service_role` tetap "kunci induk".** 008 tidak (dan tidak bisa)
+  membuat service key aman di klien; ia hanya memastikan tidak ada jalur lain.
+  NFR-20 (pindai bundle) tetap wajib dijalankan setiap build.
+- **R6 — Fidelitas harness.** Test lokal memakai PGlite, bukan Supabase. Perilaku
+  RLS/GRANT adalah Postgres asli, tetapi gateway Supabase Auth dan PostgREST asli
+  tidak diuji lokal; bagian itu hanya diuji read-only terhadap produksi.
+
+### T6.10 Berkas yang diubah/ditambah
+
+Bagian ini mencatat sesi T6.1. Berkas yang ditambah/diubah sesi T6.12 ada di
+T6.12.3. Status gabungan untuk T-6.01 ada di T6.12.8.
+
+Ditambah (sesi T6.1):
+- `supabase/migrations/008_lock_down_rls_public_policies.sql` — migration perbaikan
+  (idempoten terhadap pola salah, ber-`begin/commit`, punya blok asersi dan
+  komentar DOWN/rollback).
+- `test/security/rls-harness.ts` — Postgres lokal (PGlite) + migrasi verbatim.
+- `test/security/rls-lockdown.test.ts` — 46 test RLS/privilege/CRUD/isolasi.
+- `test/security/postgrest-shim.ts` — shim PostgREST minimal (gateway + filter +
+  single-object), dipakai agar route handler asli dapat diuji.
+- `test/security/route-handlers-on-locked-schema.test.ts` — 11 test end-to-end
+  route handler terhadap skema ter-kunci.
+- `test/security/migration-008-safety.test.ts` — 3 test: data pengguna tidak
+  berubah, 008 idempoten, blok DOWN valid dan benar-benar membalik perubahan.
+- `test/security/anon-api-surface.probe.test.ts` — 6 probe read-only ke produksi
+  (opt-in `RUN_LIVE_API_TESTS=1`).
+
+Diubah:
+- `docs/STATUS.md` (bagian ini).
+- `package.json` / `package-lock.json` — `@electric-sql/pglite` sebagai
+  devDependency (versi di-pin, hanya untuk test).
+
+Tidak disentuh: `.env.local`, kredensial, data pengguna, database produksi,
+`prd.md`, logika aplikasi (`app/`, `lib/`).
+
+**Bukti tidak ada perubahan produksi:** jumlah baris sebelum/sesudah sesi tidak
+bertambah, dan `created_at` terbaru per tabel tetap `2026-12-01T08:48:38Z`
+(proyek terakhir dibuat sebelum sesi ini). Tidak ada `INSERT`/`UPDATE`/`DELETE`
+yang dijalankan ke produksi; probe produksi hanya `GET`.
+
+### T6.11 Status NFR setelah T-6.01
+
+| NFR | Sebelum | Sesudah |
+|---|---|---|
+| NFR-13 (RLS aktif) | PASS | **PASS** (9/9, diuji ulang) |
+| NFR-14 (tidak ada policy anon) | **GAGAL** | **PASS secara lokal (migration 008, teruji, termasuk `authenticated` dan `PUBLIC`); produksi TIDAK DAPAT DIVERIFIKASI sampai 008 dijalankan dan diuji sebagai `anon`** |
+| NFR-16 (kode ≥10 acak) | PASS | **PASS** (+ test eksplisit) |
+| NFR-17 (rate limiting) | tidak ada | **BELUM — R1** |
+
+### T6.12 Pemulihan keamanan lanjutan — audit ulang 008 (T-6.RECOVERY)
+
+Sesi lanjutan atas tugas yang sama ([T-6.01], PRD §9, §10, §16). Bagian ini
+mencatat apa yang **berubah** dari T6.1–T6.11 setelah 008 dibaca ulang baris per
+baris dan diuji terhadap susunan grant yang berbeda dari harness semula.
+
+Audit awal menemukan **tiga celah nyata di 008 versi pertama**, semuanya
+diperbaiki di sini:
+
+| # | Celah | Bukti | Perbaikan |
+|---|---|---|---|
+| C1 | Nomor langkah di kepala berkas melompat `1 → 3`, `2` hanya ada sebagai komentar | baca ulang berkas | Penomoran dirapikan; komentar menyebut `sweep` (langkah 3b) |
+| C2 | Revoke/grant memakai **daftar 9 tabel hardcoded**; tabel `public` lain mempertahankan grant bootstrap tanpa policy `service_role` | uji `t601_stray` | Langkah **3b**: loop `pg_catalog` menyapu setiap tabel `public` di luar daftar — `alter table … enable row level security`, `revoke … from public, anon, authenticated`, `grant select/insert/update/delete … to service_role` |
+| C3 | Asersi akhir tidak memeriksa **privilege kolom** dan **sequence** | baca ulang blok 5 | Ditambah 5d (`information_schema.column_privileges`) dan 5e (`role_usage_grants`) |
+
+C2 sempat **menggagalkan migrasi sendiri**, dan itu perilakunya yang benar:
+tabel asing tanpa RLS memicu asersi 5a → `1 table(s) in public still have RLS
+disabled` → transaksi abort. Karena itu 3b kini juga menyalakan RLS pada tabel
+yang disapunya. Kegagalan itu dicatat sebagai bukti asersi 5a bekerja, bukan
+sebagai bug yang disembunyikan.
+
+#### T6.12.1 Kesesuaian grant dengan proyek Supabase sungguhan
+
+Harness semula membuat tabel **sesudah** `alter default privileges`, sehingga
+grant masuk lewat *default privileges*. Proyek Supabase nyata bekerja
+sebaliknya: tabel dibuat dulu, lalu `grant all … to anon, authenticated`
+eksplisit. Keduanya berakhir di ACL yang sama tetapi menempuh jalur kode 008
+yang berbeda, dan hanya satu yang tercakup.
+
+`test/security/migration-008-grants.test.ts` menutup itu: membangun database
+gaya Supabase (grant eksplisit + `grant … to public`), lalu mengukur delta ACL
+per operasi.
+
+Hasil terukur sesudah 008 pada susunan itu:
+
+| Role | Privilege sesudah 008 |
+|---|---|
+| `anon` | **tidak ada** (hilang dari katalog) |
+| `authenticated` | **tidak ada** (hilang dari katalog) |
+| `PUBLIC` | **tidak ada** (hilang dari katalog) |
+| `service_role` | SELECT, INSERT, UPDATE, DELETE **+ REFERENCES, TRIGGER, TRUNCATE** |
+| `postgres` (owner) | tidak disentuh (7 privilege) |
+
+Tiga privilege sisa pada `service_role` **tidak dihapus oleh 008**: `grant select,
+insert, update, delete` menambah hak, tidak memangkas yang sudah ada. Ketiganya
+tidak dapat dicapai lewat PostgREST, jadi bukan risiko permukaan API, tetapi
+dicatat apa adanya — bukan diklaim "dicabut".
+
+#### T6.12.2 Batas yang diukur, bukan diasumsikan
+
+`alter default privileges` **tidak** diubah oleh 008. Artinya tabel yang dibuat
+**setelah** 008 tetap mewarisi `grant all` untuk `anon`/`authenticated` sampai
+008 (atau migrasi lain) dijalankan ulang. Dua test mengunci fakta ini dari dua
+arah: satu membuktikan pewarisan itu terjadi, satu lagi membuktikan menjalankan
+ulang 008 menutupnya. Mengubah default privileges akan mengubah perilaku semua
+migrasi berikutnya — di luar wewenang tugas ini, jadi dicatat sebagai batas.
+
+#### T6.12.3 Test baru dan yang diperluas
+
+| Berkas | Status | Isi |
+|---|---|---|
+| `test/security/migration-008-grants.test.ts` | **baru** | 5 test: susunan grant gaya Supabase, delta ACL per operasi, RLS 9/9, pewarisan default privilege, penutupan lewat re-run |
+| `test/security/role-separation.test.ts` | **baru** | 8 test: `service_role` ≠ `authenticated` (oid, `rolbypassrls`), pernyataan sama berhasil/gagal per role, tulis 9 tabel `authenticated` ditolak & `service_role` berhasil, skema pra-008 gagal pada asersi yang sama, asal grant = bootstrap bukan migrasi |
+| `test/security/server-only-supabase.test.ts` | **baru** | 7 test: tidak ada komponen klien yang mengimpor `@supabase/supabase-js`, `@/lib/db`, atau `SUPABASE_*`; tidak ada `NEXT_PUBLIC_*`; hanya `lib/db/project.ts` membuat client |
+| `test/security/rls-lockdown.test.ts` | diubah | INSERT/UPDATE/DELETE per tabel untuk `authenticated` (9×3 kasus), TRUNCATE, pembeda "permission denied" vs "tabel tidak ada", test event anti-flake |
+| `test/security/migration-008-safety.test.ts` | diubah | +1 test: tabel asing disapu (RLS dinyalakan, grant dicabut, `service_role` tetap bisa) |
+| `test/security/route-handlers-on-locked-schema.test.ts` | diubah | +3 test: `authenticated` ditolak baca & tulis lewat permukaan REST; `service_role` tidak terpengaruh |
+| `test/security/postgrest-shim.ts` | diubah | `authenticatedKey` opsional agar role `authenticated` dapat diuji (sebelumnya shim hanya mengenal `service_role` dan `anon`) |
+| `tools/qa/verify-t601-inventory.mjs` | **baru** | Inventaris read-only produksi; menolak metode selain `GET` |
+
+**Perbaikan flake (bukan pelonggaran):** test "events newest first" memakai
+`order by created_at desc` lalu membandingkan urutan persis. Dua insert dapat
+jatuh pada tick waktu yang sama sehingga urutan baris arbitrer — terbukti gagal
+intermiten 1 dari 5 run. Test kini mengurutkan berdasarkan **id** yang
+di-`returning` dan membandingkan sebagai himpunan; sifat yang diuji
+(append-only, dapat dibaca kembali) tetap sama.
+
+#### T6.12.4 Hasil gerbang
+
+| Perintah (dari `package.json`) | Hasil |
+|---|---|
+| `npm run typecheck` | **exit 0** |
+| `npm run lint` | **0 error**, 31 warning (baseline tidak berubah) |
+| `npm test` | **1065 lulus / 21 skip** (sebelum T-6.01: 1013; baseline awal T6.1: 825) |
+| `npx vitest run test/security/` | **117 lulus / 6 skip** (8 berkas) |
+| `node tools/qa/verify-t601-inventory.mjs` | 9/9 tabel `http=200` dengan `service_role`; tanpa kunci `401`; katalog `404` |
+
+#### T6.12.5 Status keamanan per role
+
+| Role | Status sesudah 008 (lokal, teruji) | Produksi |
+|---|---|---|
+| `anon` | **ditolak** pada SELECT/INSERT/UPDATE/DELETE/TRUNCATE untuk 9/9 tabel; RPC ditolak | **TIDAK DAPAT DIVERIFIKASI** |
+| `authenticated` | **ditolak** pada seluruh operasi yang sama untuk 9/9 tabel; RPC ditolak; ditolak juga lewat shim REST | **TIDAK DAPAT DIVERIFIKASI** |
+| `service_role` | **berfungsi penuh** — baca/tulis 9 tabel, RPC, dan route handler aplikasi asli end-to-end | berfungsi (dibuktikan read-only: 9/9 `http=200`) |
+| `PUBLIC` | **tidak ada** privilege tabel/kolom/sequence | **TIDAK DAPAT DIVERIFIKASI** |
+| RLS aktif | **9/9** | **TIDAK DAPAT DIVERIFIKASI** |
+
+#### T6.12.6 Yang belum terverifikasi (eksplisit)
+
+- **Apakah 008 sudah atau belum diterapkan ke produksi.** `service_role`
+  melewati RLS sepenuhnya, sehingga setiap observasi dari mesin ini
+  menghasilkan hasil **identik** dengan maupun tanpa 008. Tidak ada kunci
+  `anon` di repo (`.env.local` hanya memuat `SUPABASE_URL` dan
+  `SUPABASE_SECRET_KEY`), tidak ada password DB, tidak ada token Supabase CLI,
+  dan `supabase_migrations.schema_migrations` tidak terekspos (`404`). Ini tetap
+  **BLOCKED**, bukan PASS.
+- **Perilaku RLS produksi sebagai `anon`/`authenticated`.** Tidak dapat diuji
+  tanpa kunci anon. Yang terbukti hanya perilaku *gateway* (tanpa kunci → `401`),
+  dan gateway bukan RLS: kunci anon memang dirancang untuk lolos gateway, jadi
+  penolakan gateway **bukan** bukti data aman.
+- **Gateway & PostgREST asli.** Test lokal memakai PGlite + shim; logika
+  RLS/GRANT adalah Postgres asli, tetapi gateway Kong dan PostgREST asli tidak
+  dijalankan lokal.
+
+#### T6.12.7 Konfirmasi produksi tidak disentuh
+
+Tidak ada migration yang dijalankan ke produksi. Tidak ada `INSERT`, `UPDATE`,
+`DELETE`, `TRUNCATE`, atau DDL ke database produksi. Satu-satunya kontak dengan
+produksi adalah `GET` melalui `tools/qa/verify-t601-inventory.mjs`, yang menolak
+metode selain `GET` secara eksplisit.
+
+Hasil read-only (2026-12-01, sesi ini):
+
+```
+target host: bkkucygiubmthozdarta.supabase.co
+anon key present in .env.local: false
+projects/members/member_skills/tasks/recommendations/assignments/events/
+embedding_cache/ai_runs                          http=200 (service_role)
+no key 401 · invalid key 401
+/rest/v1/pg_policies 404 · supabase_migrations.schema_migrations 404
+```
+
+Tidak ada perubahan skema, data, atau konfigurasi produksi oleh sesi ini.
+
+#### T6.12.8 Daftar berkas gabungan T-6.01 (sesi T6.1 + T6.12)
+
+| Berkas | Status | Keterangan |
+|---|---|---|
+| `supabase/migrations/008_lock_down_rls_public_policies.sql` | diubah (sesi ini) | 3 perbaikan: penomoran, langkah 3b *sweep*, asersi 5d/5e |
+| `test/security/migration-008-grants.test.ts` | baru | grant layout gaya Supabase + delta ACL |
+| `test/security/role-separation.test.ts` | baru | `service_role` ≠ `authenticated`; anti-vakum |
+| `test/security/server-only-supabase.test.ts` | baru | Supabase tidak pernah masuk bundle klien |
+| `test/security/rls-lockdown.test.ts` | diubah | +`authenticated` INSERT/UPDATE/DELETE/TRUNCATE; anti-flake |
+| `test/security/migration-008-safety.test.ts` | diubah | +sweep tabel asing |
+| `test/security/route-handlers-on-locked-schema.test.ts` | diubah | +`authenticated` via shim REST |
+| `test/security/postgrest-shim.ts` | diubah | +`authenticatedKey` |
+| `tools/qa/verify-t601-inventory.mjs` | baru | inventaris produksi read-only |
+| `test/security/rls-harness.ts` | (sesi T6.1) | PGlite + migrasi verbatim |
+| `test/security/anon-api-surface.probe.test.ts` | (sesi T6.1) | probe gateway, opt-in |
+| `docs/STATUS.md` | diubah | bagian ini |
+
+Tidak disentuh: `.env.local`, kredensial, data pengguna, database produksi,
+`prd.md`, skema bisnis, alur aplikasi, provider AI, sistem scoring.
+
+---
+
+## T-6.03 — Kesiapan migration produksi (migration 008)
+
+Tanggal sesi: 2026-12-02. PRD §9, §10, §16, Fase 6. Tugas ini **hanya
+menganalisis**; migration SQL tidak diubah dan **produksi tidak disentuh**.
+
+**Kesimpulan utama: migration 008 TIDAK dapat diterapkan ke produksi apa
+adanya.** Dijalankan terhadap skema berbentuk produksi, 008 **abort** di asersi
+5f. Penyebabnya terlacak dan perbaikannya sudah diuji — tetapi perbaikan itu
+butuh mengubah 008, yang di luar wewenang tugas ini. Lihat T6.14.4.
+
+> **Diperbarui pada T-6.04 (§T6.15):** blocker ini sudah diperbaiki di 008 —
+> owner kini diambil dari `pg_class` UNION `pg_default_acl`, dan kegagalan
+> bersifat eksplisit + atomik. Lihat §T6.15 untuk bukti terbaru. Kompatibilitas
+> produksi **tetap belum terbukti** (§T6.15.7).
+
+### T6.14.1 Inventarisasi migration
+
+Sembilan berkas, urutan nama = urutan penerapan. Tidak ada `supabase/config.toml`
+dan tidak ada `supabase/seed.sql` di repo.
+
+| # | Berkas | Isi | Butuh |
+|---|---|---|---|
+| 001 | `001_initial_schema.sql` | 8 tabel + RLS + **8 policy** `for all using (true) with check (true)` | – |
+| 002 | `002_add_deadline.sql` | `projects.deadline` | 001 |
+| 003 | `003_member_profile_fr03.sql` | `members.note`, tabel `member_skills`, **1 policy** permissif | 001 |
+| 004 | `004_member_capacity_not_null.sql` | `members.capacity` NOT NULL | 003 |
+| 005 | `005_atomic_update_member_profile.sql` | RPC `update_member_profile` (SECURITY INVOKER) | 003 |
+| 006 | `006_restrict_member_profile_rpc.sql` | cabut EXECUTE RPC dari anon/authenticated | 005 |
+| 007 | `007_task_management_fr04.sql` | `tasks.source/due_date/locked/effort` + backfill | 001 |
+| 008 | `008_lock_down_rls_public_policies.sql` | **security**: policy, grant, default privileges, asersi | 001, 003 |
+| 009 | `009_project_technologies.sql` | `projects.technologies text[]` | 001 |
+
+Tidak ada migration yang memakai `set role`, `owner to`, `authorization`, atau
+`security definer`. Jadi objek dimiliki oleh **role yang menjalankan migration**,
+bukan role yang ditulis di dalam SQL.
+
+### T6.14.2 Status migration 008 dan dependensinya
+
+**Dapat dijalankan sebagai migration pertama? TIDAK — dibuktikan.**
+
+```
+node tools/qa/plan-t603-deployment.mjs
+2. can 008 run as the first migration?
+   result: ABORTED — relation "public.projects" does not exist
+```
+
+008 menyebut kesembilan tabel dengan nama eksplisit, jadi ia butuh 001 dan 003
+lebih dulu. Urutan 008 → 009 juga diuji dan **tidak masalah** (009 hanya
+menambah kolom yang tidak disebut 008).
+
+**Status penerapan di produksi — diinferensi dari skema yang teramati, bukan
+dari ledger** (`supabase_migrations.schema_migrations` tidak ada):
+
+| Migration | Status | Bukti |
+|---|---|---|
+| 001 | **APPLIED (inferred)** | tabel inti + kolom dasarnya terbaca via API |
+| 002 | **APPLIED (inferred)** | `projects.deadline` ada |
+| 003 | **APPLIED (inferred)** | `members.note` ada, `member_skills` ada 5 kolom |
+| 004 | **APPLIED (inferred)** | `members.capacity` di daftar `required` PostgREST |
+| 005 | **APPLIED (inferred)** | path `/rpc/update_member_profile` ada |
+| 006 | **BELUM DAPAT DIBUKTIKAN** | privilege EXECUTE tidak diekspos PostgREST |
+| 007 | **APPLIED (inferred)** | `tasks.source/due_date/locked/effort` ada |
+| **008** | **BELUM DAPAT DIBUKTIKAN dari mesin ini** | lihat di bawah |
+| 009 | **APPLIED (inferred)** | `projects.technologies` ada dan bertipe array |
+
+**Penting: "history tidak ditemukan" BUKAN berarti semua migration belum
+diterapkan.** Tujuh dari sembilan migration terbukti sudah diterapkan lewat
+objek yang mereka buat. Produksi justru **sudah melewati 009**, jadi rencana
+"jalankan semuanya dari 001" akan salah.
+
+**Status 008 sendiri:** tidak dapat dibedakan dari mesin ini, karena
+`service_role` melewati RLS sehingga semua observasi identik dengan maupun tanpa
+008. Namun keluaran SQL Editor yang dilaporkan pengguna menunjukkan 9 policy
+masih `roles={public}` dan anon/authenticated masih memegang privilege luas —
+**konsisten dengan 008 belum berlaku**, dan tidak konsisten dengan 008 sudah
+berlaku. Itu bukti kuat, tetapi tetap **bukan bukti langsung** bahwa 008 belum
+pernah dicoba/dijalankan.
+
+### T6.14.3 Perbandingan kondisi lokal vs produksi
+
+| Aspek | Lokal (harness T-6.01/6.02) | Produksi (laporan SQL Editor) |
+|---|---|---|
+| Policy RLS | 9 policy discoped `to service_role` setelah 008 | **9 policy `roles={public}`, cmd=ALL, qual=true** |
+| Privilege tabel anon/authenticated | dicabut | **masih luas** |
+| Default ACL | `postgres` saja | **`postgres` DAN `supabase_admin`** |
+| `service_role` | `SELECT/INSERT/UPDATE/DELETE` | **masih TRUNCATE/TRIGGER/REFERENCES** |
+| `supabase_admin` | **tidak dimodelkan harness** | **ada, dengan default ACL terbuka** |
+
+**Selisih terakhir itulah yang menentukan.** Harness lokal tidak pernah membuat
+role `supabase_admin`, sehingga seluruh tes T-6.02 lulus tanpa pernah menguji
+kondisi yang dilaporkan produksi.
+
+### T6.14.4 Temuan utama — 008 gagal pada bentuk produksi
+
+Langkah **3d** menurunkan daftar owner dari `pg_class` saja:
+
+```sql
+select array_agg(distinct pg_get_userbyid(c.relowner)::name)
+  from pg_catalog.pg_class c ... where n.nspname = 'public';
+```
+
+`supabase_admin` **tidak memiliki tabel apa pun** di `public`, jadi ia **tidak
+pernah masuk daftar itu**, dan baris `pg_default_acl` miliknya tidak pernah
+disentuh. Diukur:
+
+```
+4. 008 against the shape production reports (postgres AND supabase_admin)
+   result: ABORTED — T-6.01: 16 default privilege(s) still grant
+                     anon/authenticated/PUBLIC on new objects
+```
+
+Dua hal yang perlu dicatat terpisah:
+
+1. **Kabar baik:** asersi **5f bekerja**. Ia menolak commit, sehingga Postgres
+   tidak akan pernah meng-commit skema yang setengah terkunci. Kegagalannya
+   **fail-closed**, bukan diam-diam lolos.
+2. **Kabar buruk:** karena itu 008 **tidak dapat diterapkan apa adanya**. Ia
+   bukan "sudah aman, tinggal jalankan".
+
+Diuji juga bahwa memperbaiki ini **mungkin**: `postgres` dapat menetapkan default
+privileges untuk `supabase_admin`. Perbaikannya adalah menurunkan owner dari
+**gabungan** `pg_class` dan `pg_default_acl`:
+
+```
+5. candidate remedy (owner set = pg_class owners UNION pg_default_acl owners)
+   result: COMMITTED
+   default acl postgres        {service_role=arwdm/postgres}
+   default acl supabase_admin  {service_role=arwdm/supabase_admin}
+   anon/authenticated appear in no default ACL row — R7 closed for both owners
+```
+
+Perbaikan ini diuji **di memori saja**; berkas 008 di disk **tidak diubah**
+(sha256 `cbf0788c…`, mtime 06:15:42, sebelum sesi ini). Menerapkannya adalah
+keputusan untuk tugas berikutnya, karena tugas ini melarang mengubah SQL.
+
+### T6.14.5 Seluruh perubahan yang akan dilakukan 008
+
+| Kategori | Perubahan | Risiko |
+|---|---|---|
+| **Policy RLS** | 9 policy PUBLIC diganti `for all to service_role`; RLS tetap menyala | Rendah — `service_role` bypass RLS, jadi perilaku server tidak berubah |
+| **Privilege tabel** | `revoke all` dari `public`/`anon`/`authenticated`; `grant select,insert,update,delete` ke `service_role` | Rendah — hanya memangkas jalur yang tidak dipakai aplikasi |
+| **Privilege kolom** | tidak mengubah; asersi 5d memastikan tidak ada grant kolom ke non-server | Rendah |
+| **Privilege sequence** | `revoke all` dari non-server, `grant usage,select` ke `service_role`; hari ini tidak ada sequence | Nol |
+| **Default privileges `postgres`** | dicabut untuk non-server; `service_role` dapat 4 DML | Sedang — hanya berlaku untuk objek masa depan |
+| **Default privileges `supabase_admin`** | **TIDAK ditangani 008 versi sekarang** — inilah yang menggagalkannya | **Tinggi — blocker** |
+| **Privilege `service_role`** | `truncate, trigger, references` dicabut (R8) | Rendah — dibuktikan tidak dipakai (T6.13.3) |
+| **RPC `update_member_profile`** | EXECUTE dicabut dari public/anon/authenticated, diberikan ke `service_role` | Rendah — mengulang 006 |
+
+### T6.14.6 Risiko terhadap route handler, RPC, FK, operasi server
+
+| Permukaan | Dampak | Bukti |
+|---|---|---|
+| Route handler (`/api/**`) | **tidak ada** — hanya butuh SELECT/INSERT/UPDATE/DELETE | 14/14 tes `route-handlers-on-locked-schema.test.ts` |
+| RPC `update_member_profile` | **tidak ada** — dipanggil server sebagai `service_role`, dan 008 memberi ulang EXECUTE kepadanya | asersi langkah 4 |
+| Foreign key | **tidak ada** — FK dibuat di 001 oleh role pemilik; owner tetap memegang 7 privilege | tes "the owner keeps full rights" |
+| `upsert` (`embedding_cache`) | **tidak ada** — `INSERT … ON CONFLICT DO UPDATE` butuh INSERT+UPDATE saja | T6.13.3 |
+| Policy untuk `service_role` | **tidak ada** — `service_role` punya BYPASSRLS; policy hanya jaring pengaman bila bypass dimatikan | – |
+
+Satu risiko yang **bukan** dari 008 tetapi relevan: bila 008 dijalankan sebagai
+`supabase_admin` (bukan `postgres`), maka **dialah** yang menjadi `current_user`
+dan daftar owner yang diturunkan akan ikut berubah. Karena itu daftar owner
+**tidak boleh** diasumsikan; ia harus dibaca dari katalog (sudah begitu) dan
+diverifikasi setelah penerapan.
+
+### T6.14.7 Strategi penerapan yang direkomendasikan
+
+**Bukan 008 apa adanya, dan bukan migration bernomor baru yang ditebak.**
+
+Alasan teknis:
+
+- Nomor `010` **tidak boleh** diasumsikan. Hanya `001`–`009` yang ada, dan 009
+  sudah diterapkan di produksi. Migration forward berikutnya wajar bernomor
+  `010`, tetapi penomorannya adalah keputusan pemilik repo, bukan turunan dari
+  daftar berkas.
+- 008 **belum diterapkan** ke produksi, jadi memperbaikinya **in-place** adalah
+  jalur yang jujur: tidak ada riwayat penerapan yang dilanggar. (Kontras: 001–007
+  dan 009 sudah diterapkan, jadi berkas-berkas itu **tidak boleh** diubah.)
+- Migration forward terpisah hanya diperlukan bila 008 ternyata **sudah**
+  tercatat diterapkan di ledger produksi. Itu **belum dapat dibuktikan**, dan
+  justru bukti policy/grant menunjukkan sebaliknya.
+
+Rencana (butuh persetujuan eksplisit pengguna sebelum langkah mana pun):
+
+1. **Perbaiki 008** — ubah langkah 3d agar daftar owner = owner `pg_class`
+   **UNION** owner `pg_default_acl` di schema `public`. Tambahkan tes regresi yang
+   membuat role mirip `supabase_admin` (punya default ACL terbuka, tidak punya
+   tabel), lalu jalankan 008 dan pastikan commit.
+2. **Jalankan seluruh gate lokal** (`typecheck`, `lint`, `test`, suite security).
+3. **Pratinjau di SQL Editor** dengan `BEGIN … ROLLBACK` — hanya bila pengguna
+   mengizinkannya: jalankan isi 008 di dalam transaksi lalu `rollback`. Ini
+   membuktikan 008 *dapat* commit di produksi tanpa mengubah data. **Belum
+   dilakukan** pada sesi ini.
+4. **Terapkan** 008 sebagai satu transaksi (sudah `begin … commit` di dalam
+   berkasnya), saat trafik rendah.
+5. **Verifikasi pasca-terapan** dengan query katalog (bukan lewat API):
+   `pg_policies`, `information_schema.role_table_grants`,
+   `information_schema.column_privileges`, `information_schema.role_usage_grants`,
+   `pg_default_acl` untuk **kedua** owner.
+6. Verifikasi perilaku sebagai `anon` (butuh kunci anon; saat ini tidak ada).
+
+### T6.14.8 Rollback
+
+008 sudah menyimpan blok **DOWN** (dikomentari) di akhir berkas yang memulihkan
+9 policy lama dan `grant all` untuk `anon`, `authenticated`, `service_role`.
+Rollback **mengembalikan celah NFR-14** — sifatnya "supaya perubahan dapat
+dibatalkan", bukan tindakan yang dianjurkan.
+
+Karena 008 satu transaksi, kegagalan di tengah **tidak** meninggalkan keadaan
+setengah jadi: Postgres rollback otomatis. Yang perlu disiapkan secara manual
+hanya bila langkah verifikasi pasca-terapan menemukan masalah:
+
+```sql
+-- ROLLBACK darurat, dijalankan manual di SQL Editor.
+begin;
+drop policy if exists "Service role full access projects"        on public.projects;
+-- ... (sembilan policy, lihat blok DOWN di 008)
+create policy "Allow all server access projects"
+  on public.projects for all using (true) with check (true);
+-- ... (sembilan policy lama)
+grant all on table public.projects, public.members, public.member_skills,
+    public.tasks, public.recommendations, public.assignments, public.events,
+    public.embedding_cache, public.ai_runs
+  to anon, authenticated, service_role;
+commit;
+```
+
+Catatan: rollback **tidak** memulihkan baris `pg_default_acl` `supabase_admin`
+yang (setelah perbaikan) akan ikut berubah. Bila perlu, ubah kembali dengan
+`alter default privileges for role supabase_admin in schema public grant all on
+tables to anon, authenticated, service_role`.
+
+### T6.14.9 Bukti tes lokal
+
+| Perintah | Hasil |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | 0 error, 31 warning (baseline tetap) |
+| `npm test` | **1077 lulus / 21 skip** |
+| `npx vitest run test/security/` | **129 lulus / 6 skip**, 9 berkas |
+| `node tools/qa/plan-t603-deployment.mjs` | offline, tanpa jaringan — 6 skenario di atas |
+| `node tools/qa/audit-t610-migrations.mjs` | inferensi status 9 migration (read-only, GET) |
+
+Perintah skrip baru **tidak** ada di `package.json` (yang hanya memuat `dev`,
+`build`, `start`, `lint`, `test`, `typecheck`), jadi ia dijalankan langsung
+dengan `node`. Ini tidak menambah script baru ke `package.json` karena berkas itu
+di luar daftar yang boleh diubah tugas ini.
+
+### T6.14.10 Konfirmasi produksi tidak disentuh
+
+- Tidak ada migration dijalankan ke produksi. Tidak ada DDL/DML.
+- Tidak ada perubahan data.
+- Satu-satunya kontak ke produksi adalah **GET** lewat
+  `tools/qa/audit-t610-migrations.mjs` (read-only, sudah ada sejak T-6.10).
+- `tools/qa/plan-t603-deployment.mjs` **tidak memakai kredensial sama sekali**
+  dan **tidak melakukan panggilan jaringan**; semua skenario berjalan di PGlite
+  lokal.
+- Migration SQL tidak diubah: sha256 008 tetap
+  `cbf0788c1db988bd49b0c47072007a1791c061b6e22b3ebee7b57c853b5e321e`.
+
+### T6.14.11 Berkas yang diubah
+
+| Berkas | Status | Isi |
+|---|---|---|
+| `tools/qa/plan-t603-deployment.mjs` | **baru** | rencana + pembuktian offline 6 skenario |
+| `docs/STATUS.md` | diubah | bagian ini |
+
+Tidak ada migration yang diubah. Tidak ada commit/push.
+
+### T6.14.12 Yang belum dapat dibuktikan
+
+| Pertanyaan | Status |
+|---|---|
+| Apakah 008 pernah **dicoba** dijalankan ke produksi (dan gagal/rollback)? | **belum dapat dibuktikan** — tidak ada ledger |
+| Apakah 006 sudah berlaku? | **belum dapat dibuktikan** — privilege tidak terekspos |
+| Apakah role yang menjalankan migration di produksi `postgres` atau `supabase_admin`? | **belum dapat dibuktikan** — tidak ada ledger/kredensial |
+
+---
+
+## T-6.04 — Perbaikan kompatibilitas migration 008
+
+Tanggal sesi: 2026-12-02. PRD §9, §10, §16, Fase 6. Menindaklanjuti T-6.03.
+
+**Kesimpulan: 008 sekarang memproses kedua owner (`postgres` dan
+`supabase_admin`) dan gagal secara eksplisit bila role pelaksana tidak
+berwenang.** Diuji pada dua skenario produksi tiruan. Kompatibilitas produksi
+**tetap belum terbukti** — lihat T6.15.7.
+
+### T6.15.1 Perubahan migration 008
+
+Dua perubahan, keduanya di langkah **3d**:
+
+**a. Owner ditemukan dari dua katalog, digabung (UNION).** Sebelumnya hanya
+`pg_class`, sehingga `supabase_admin` — yang punya default ACL terbuka tetapi
+tidak memiliki satu pun tabel di `public` — tidak pernah diproses:
+
+```sql
+select array_agg(distinct o) into v_owner_set from (
+      select pg_catalog.pg_get_userbyid(c.relowner)::name      -- (a) pemilik objek
+        from pg_catalog.pg_class c
+        join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public'
+      union
+      select pg_catalog.pg_get_userbyid(d.defaclrole)::name    -- (b) pemilik default ACL
+        from pg_catalog.pg_default_acl d
+       where d.defaclnamespace = 'public'::pg_catalog.regnamespace
+     ) s;
+```
+
+Role yang hanya punya `CREATE` (tanpa objek, tanpa default ACL) **tetap tidak**
+dimasukkan — menulis default untuk role yang belum pernah membuat apa pun adalah
+tebakan.
+
+**b. Kegagalan eksplisit, bukan `continue`.** Kode lama melewati owner yang
+tidak berwenang dengan `raise notice` saja, dengan alasan "asersi 5f akan
+menangkapnya". **Alasan itu salah dan diukur salah:** 5f hanya mencari
+`anon`/`authenticated`/`PUBLIC`, sehingga owner yang default-nya memberi
+`service_role` TRUNCATE/TRIGGER/REFERENCES (tanpa memberi apa pun ke anon) akan
+lolos 5f dan tetap commit. Sekarang migrasi mengumpulkan **semua** owner yang
+tidak dapat disentuh lalu `raise exception` yang menyebut nama owner, predicate
+yang gagal, dan perintah perbaikannya.
+
+Header 008 juga diperbarui: pernyataan lama "tidak mengubah default privileges"
+sudah tidak benar sejak T-6.02.
+
+### T6.15.2 Cara owner ditemukan
+
+| Sumber | Arti | Contoh |
+|---|---|---|
+| `pg_class.relowner` di schema `public` | role yang **memiliki objek** | `postgres` |
+| `pg_default_acl.defaclrole` untuk `public` | role yang **punya default privileges** | `supabase_admin` |
+| `current_user` | role pelaksana, selalu ditambahkan | `postgres` |
+
+Hasil gabungan (union, `distinct`) adalah himpunan role yang benar-benar
+menentukan masa depan objek di `public`. Tiap owner dicatat asalnya
+(`owns objects`, `default privileges only`, atau keduanya) di `raise notice`.
+
+### T6.15.3 Bukti kewenangan role pelaksana
+
+Ini bagian yang di T-6.03 ditandai belum terbukti. Diukur pada lima bentuk role,
+dengan `alter default privileges for role supabase_admin … revoke all …` sebagai
+uji:
+
+| Bentuk role pelaksana | `MEMBER` | `USAGE` | superuser | Statement diizinkan? |
+|---|---|---|---|---|
+| superuser, bukan member | true | true | true | **ya** |
+| member, INHERIT | true | true | false | **ya** |
+| member, **NOINHERIT** | true | **false** | false | **tidak** |
+| bukan member | false | false | false | **tidak** |
+| bukan member, NOINHERIT | false | false | false | **tidak** |
+
+**Temuan penting:** predikat yang dipakai PostgreSQL **bukan** `MEMBER`. Role
+`NOINHERIT` yang menjadi member melaporkan `MEMBER=true` tetapi tetap ditolak
+dengan `permission denied to change default privileges`. Predikat yang cocok
+100% dengan kelima bentuk adalah:
+
+```sql
+pg_has_role(current_user, owner, 'USAGE')
+  or (select rolsuper from pg_catalog.pg_roles where rolname = current_user)
+```
+
+Kode lama memakai `MEMBER`. Akibatnya role `NOINHERIT` akan lolos gerbang lalu
+gagal di tengah loop dengan pesan mentah — kegagalan yang lebih buruk daripada
+menolak di depan. Gerbang kini memakai `USAGE OR superuser`, dan pesan galatnya
+menyertakan `member=` **dan** `superuser=` agar operator tidak salah paham.
+
+**Dua prasyarat lain yang ikut terukur** (dan harus diperiksa sebelum
+penerapan produksi):
+
+| Operasi di 008 | Butuh apa |
+|---|---|
+| `revoke all on table public.<t>` | **ownership tabel** — role non-owner ditolak `must be owner of relation projects` |
+| `grant execute on function update_member_profile … to service_role` | **ownership fungsi** — `revoke` boleh non-owner, tetapi `grant` tidak |
+
+Artinya role pelaksana di produksi **harus** memiliki tabel dan fungsi tersebut
+(atau superuser). Kalau `postgres` pemiliknya, `postgres` yang harus menjalankan
+008 — dan `postgres` di Supabase adalah superuser, sehingga gerbang `USAGE`
+otomatis lolos.
+
+### T6.15.4 Hasil tes per skenario
+
+`test/security/migration-008-owner-coverage.test.ts` — **13 tes, semua lulus**.
+
+| Skenario yang diminta tugas | Tes | Bukti |
+|---|---|---|
+| owner punya tabel **dan** default ACL | `owner with a table AND default acl is processed` | `postgres` diproses, tanpa sisa anon |
+| owner **hanya** punya default ACL | `owner with ONLY a default acl and no table is still processed` | precondition: `supabase_admin` memiliki 0 tabel; sesudah 008 ia punya baris default ACL dan anon hilang |
+| owner **berbeda** dari role pelaksana | 3 tes di grup "the executing role lacks authority" | `migration_role` ≠ `supabase_admin` |
+| anon/authenticated tidak tersisa di default ACL | `both reported owners end with anon/authenticated/PUBLIC revoked` | 0 entri; hanya `service_role` + owner yang muncul |
+| `service_role` tetap punya privilege yang diperlukan | `service_role keeps exactly the four privileges` + `still works end to end` | `['DELETE','INSERT','SELECT','UPDATE']`; INSERT/UPDATE/SELECT/DELETE nyata berhasil |
+| migrasi gagal **atomik** | `changes NOTHING when it aborts` | snapshot `pg_default_acl`, `pg_policies`, grant `service_role` identik sebelum/sesudah |
+| role tanpa wewenang → gagal eksplisit | `aborts, names the owner, and explains the required privilege` | pesan memuat `T-6.04`, `supabase_admin`, `USAGE`, `current_user=migration_role` |
+| `NOINHERIT` member tetap ditolak | `names a NOINHERIT member as denied too` | precondition `MEMBER=true, USAGE=false`; pesan memuat `member=true` |
+| superuser tanpa membership diizinkan | `a superuser with NO membership is allowed` | `pg_has_role(...,'MEMBER') = true` untuk superuser |
+| role yang hanya punya `CREATE` tidak diciptakan default-nya | `a role that merely has CREATE … is not invented` | `future_role` absen dari `pg_default_acl` |
+| 5f tidak menangkap skip `service_role`-only | `the old silent-skip behaviour would have passed 5f` | 5f count = **0** → alasan skip dihapus |
+
+### T6.15.5 Hasil tes atomisitas
+
+Dijalankan sebagai `migration_role` (pemilik tabel + fungsi, **bukan** member
+`supabase_admin`, non-superuser). 008 dibiarkan utuh dengan `BEGIN … COMMIT`
+miliknya sendiri.
+
+```
+snapshot sebelum : pg_default_acl (supabase_admin terbuka),
+                   pg_policies  ('{public}' ada),
+                   grant service_role (TRUNCATE,TRIGGER,REFERENCES ada)
+run 008          : ABORT — "T-6.04: cannot alter default privileges for owner
+                   role(s): supabase_admin (needs USAGE …; current_user=migration_role,
+                   superuser=false, member=false) …"
+snapshot sesudah : IDENTIK dengan sebelum
+```
+
+Karena 008 membungkus seluruh pekerjaan dalam satu transaksi dan gerbang
+`USAGE` memeriksa **semua** owner sebelum satu pun `alter` dijalankan,
+kegagalan tidak mungkin meninggalkan skema setengah terkunci. Dua lapis:
+pemeriksaan di depan (semua owner sekaligus) dan transaksi tunggal (rollback).
+
+### T6.15.6 Konfirmasi tidak ada perubahan di luar 008
+
+| Berkas | Status |
+|---|---|
+| `supabase/migrations/008_lock_down_rls_public_policies.sql` | **diubah** (langkah 3d + komentar header) |
+| `test/security/migration-008-owner-coverage.test.ts` | **baru** (13 tes) |
+| `tools/qa/plan-t603-deployment.mjs` | diubah — skenario 5 kini memverifikasi hasil akhir, bukan menambal di memori |
+| `docs/STATUS.md` | diubah |
+
+Migration `001`–`007` dan `009` **tidak disentuh** (sha256 dicek). Tidak ada
+migration `010`. Tidak ada commit/push.
+
+### T6.15.7 Keterbatasan harness lokal — **jangan dibaca sebagai jaminan produksi**
+
+Semua bukti di atas berasal dari **PGlite 0.6.1 (PostgreSQL 19, wasm)**. Itu
+**bukan** Supabase produksi. Batas eksplisitnya:
+
+| Keterbatasan | Konsekuensi |
+|---|---|
+| PGlite melaporkan **PG 19**; Supabase produksi biasanya PG 15/17 | perilaku versi lain tidak diuji di sini |
+| Role `supabase_admin` **dibuat manual** oleh tes, dengan `createrole` | di Supabase ia punya atribut sebenarnya yang **belum** dapat dibaca dari mesin ini |
+| Baris `pg_default_acl` `supabase_admin` **disimulasikan** sesuai laporan SQL Editor pengguna | bentuk aslinya (grantee, privilege) tidak dapat dibaca langsung |
+| Role pelaksana migration di produksi **belum diketahui** | `postgres` vs `supabase_admin` mengubah himpunan owner |
+| Superuser-ness `postgres` di produksi **diasumsikan** dari perilaku Supabase standar, tidak diukur | bila bukan superuser, gerbang `USAGE` bergantung pada membership |
+| `NOINHERIT` pada role produksi **belum diketahui** | bila `NOINHERIT`, 008 akan menolak dan pesannya akan menyebut `member=true` |
+
+**Yang dibuktikan:** logika SQL benar, predicate `USAGE OR superuser` cocok
+dengan perilaku PostgreSQL, kegagalan bersifat atomik, dan pesan galat
+diagnostik. **Yang TIDAK dibuktikan:** bahwa 008 akan commit di proyek Supabase
+tertentu. Untuk itu perlu dijalankan dengan `BEGIN … ROLLBACK` di SQL Editor
+atau setelah persetujuan eksplisit.
+
+### T6.15.8 Konfirmasi produksi tidak disentuh
+
+- Tidak ada migration dijalankan ke produksi; tidak ada DDL/DML; tidak ada
+  perubahan data.
+- Sesi ini **tidak melakukan panggilan jaringan sama sekali** — semua pengukuran
+  berjalan di PGlite lokal, tanpa kredensial.
+- Asersi keamanan 008 **tidak dinonaktifkan** (5a–5f utuh). Tidak ada
+  `GRANT ALL` baru untuk role publik.
+
+### T6.15.9 Bukti tes
+
+| Perintah | Hasil |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0 — 0 error, 31 warning (baseline tidak berubah) |
+| `npm test` | **1090 lulus / 21 skip** (T-6.03: 1077) |
+| `npx vitest run test/security/` | **142 lulus / 6 skip**, 10 berkas |
+| `node tools/qa/plan-t603-deployment.mjs` | 008 **COMMITTED** pada bentuk produksi; kedua owner diproses; anon/authenticated/PUBLIC tidak tersisa |
+
+### T6.15.10 Yang belum dapat dibuktikan
+
+| Pertanyaan | Status |
+|---|---|
+| Apakah 008 akan commit di proyek Supabase produksi? | **belum dapat dibuktikan** — perlu `BEGIN … ROLLBACK` atau penerapan nyata |
+| Apakah role pelaksana produksi punya `USAGE` pada `supabase_admin`? | **belum dapat dibuktikan** |
+| Atribut sebenarnya `supabase_admin` (superuser? member?) | **belum dapat dibuktikan** |
+| Apakah 006 sudah berlaku di produksi? | **belum dapat dibuktikan** (sama seperti T-6.03) |
+
+---
+
+## T-6.05 — Preflight produksi (read-only)
+
+Tanggal sesi: 2026-12-02. PRD §9, §10, §16, Fase 6. Menindaklanjuti T-6.04.
+
+**Kesimpulan: tersedia satu berkas SQL yang dapat dijalankan di SQL Editor
+produksi dan hanya berisi `SELECT` terhadap katalog.** Ia menjawab tiga
+pertanyaan yang T-6.04 tidak dapat jawab dari mesin ini — kewenangan role
+pelaksana, status 006, dan status 008 — tanpa mengubah apa pun. **Belum
+dijalankan di produksi**; hasilnya masih kosong.
+
+### T6.16.0 Ringkasan status (empat keranjang)
+
+**NFR-14 belum selesai.** Migration 008 siap, tetapi tidak satu pun klaim
+keamanan produksi boleh dinyatakan tertutup sebelum Q1–Q14 dijalankan di
+produksi dan hasilnya dicatat.
+
+**A. Lulus lokal** — terbukti di mesin ini, tanpa jaringan:
+
+| Klaim | Bukti |
+|---|---|
+| 008 memuat owner dari `pg_class` ∪ `pg_default_acl` ∪ `current_user` | `migration-008-owner-coverage` (13 tes) |
+| `postgres` dan `supabase_admin` sama-sama diproses | idem, "owner with ONLY a default acl … is still processed" |
+| Kewenangan memakai `USAGE OR rolsuper`, bukan `MEMBER` | idem, "names a NOINHERIT member as denied too" |
+| Satu owner gagal → seluruh transaksi batal | idem, "changes NOTHING when it aborts" |
+| Privilege akhir: `anon`/`authenticated`/`PUBLIC` kosong; `service_role` tepat SELECT/INSERT/UPDATE/DELETE | `default-privileges` (12 tes), `role-separation` |
+| `service_role` kehilangan TRUNCATE/TRIGGER/REFERENCES | `default-privileges`, "can no longer TRUNCATE — the revoked right is really gone" |
+| Seluruh route handler tetap berjalan di skema terkunci | `route-handlers-on-locked-schema` (14 tes) |
+| RPC `update_member_profile` tertutup bagi anon/authenticated | `rls-lockdown`, "anon cannot call update_member_profile" |
+| Asersi 5a–5f utuh | 008 baris 473/485/507/517/529/539 |
+| Grant kolom (`select (title) … to anon`) ikut dibersihkan | diukur: setelah 008, `column_privileges` = `[]` |
+| Gate: typecheck / lint / `npm test` / `test/security/` | lihat T6.16.9 |
+
+**B. Siap deployment** — berkas dan prosedur sudah ada, belum dijalankan:
+
+| Aset | Berkas |
+|---|---|
+| Migration final, satu transaksi (`begin;` 78 / `commit;` 559) | `supabase/migrations/008_lock_down_rls_public_policies.sql`, sha256 `9c132410…` |
+| Preflight read-only, 15 query `SELECT` | `tools/qa/preflight-t605.sql` |
+| Auditor read-only + dry-run 4 skema | `tools/qa/preflight-t605.mjs` |
+| Panduan deployment: prasyarat, backup, cek role, urutan, verifikasi, halt, rollback | `tools/qa/deploy-t605-runbook.md` |
+
+**C. Belum terverifikasi produksi** — tidak dapat dibuktikan dari mesin ini:
+
+| Pertanyaan | Alat yang menjawab |
+|---|---|
+| Apakah role pelaksana punya `USAGE` pada `postgres` dan `supabase_admin`? | Q3, Q4 |
+| Apakah SQL Editor == migration runner? | keterbatasan struktural, T6.16.5 — **tetap BLOCKED** |
+| Apakah 006 sudah berlaku di produksi? | Q13, Q14 |
+| Apakah 008 sudah berlaku di produksi? | Q7, Q8, Q9, Q10, Q11, Q12 |
+| Apakah `anon` benar-benar tertutup dari permukaan REST? | uji kunci anon, runbook §5 |
+
+**D. Memerlukan persetujuan pengguna** — tidak boleh dikerjakan tanpa izin:
+
+| Tindakan | Konsekuensi bila dijalankan |
+|---|---|
+| Menjalankan `preflight-t605.sql` di SQL Editor produksi | read-only, tidak mengubah apa pun |
+| Menerapkan 008 ke produksi | mengunci RLS, mencabut privilege non-server; **kunci tabel sesaat** |
+| Memberi `USAGE` pada role pelaksana (§3.3 runbook) | perubahan role produksi |
+| Rollback (§7 runbook) | **membuka kembali celah NFR-14** dan grant tabel; RPC serta default privilege tetap terkunci |
+| `git commit` / `push` berkas T-6.05 | di luar wewenang sesi ini |
+
+### T6.16.1 Daftar query preflight
+
+Berkas: `tools/qa/preflight-t605.sql` — 15 query, seluruhnya `SELECT`.
+
+| # | Memeriksa | Sumber katalog |
+|---|---|---|
+| Q1 | `current_user`, `session_user`, `rolsuper`, `rolinherit`, `rolcreaterole`, `rolbypassrls`, versi server | `pg_roles`, `version()` |
+| Q2 | keberadaan & atribut role `postgres`, `supabase_admin`; `pg_has_role` `MEMBER` **dan** `USAGE` | `pg_roles` |
+| Q3 | **gerbang utama**: apakah role pelaksana boleh `alter default privileges` untuk tiap owner → `OK` / `BLOCKED` / `N/A` | `pg_roles` |
+| Q4 | role mana yang **akan** diproses 008 (meniru langkah 3d: `pg_class` ∪ `pg_default_acl` ∪ `current_user`) + verdict per owner | `pg_class`, `pg_default_acl` |
+| Q5 | pemilik 9 tabel aplikasi + RLS + apakah dimiliki `current_user` | `pg_class`, `pg_namespace` |
+| Q6 | pemilik fungsi `update_member_profile` + tanda tangan + `prosecdef` | `pg_proc` |
+| Q7 | default ACL **semua** owner + flag `leaks_to_non_server` | `pg_default_acl` |
+| Q8 | policy RLS + `visible_to_public` + ekspresi `USING`/`WITH CHECK` | `pg_policies` |
+| Q9 | grant tabel ke `anon`/`authenticated`/`PUBLIC` | `information_schema.role_table_grants` |
+| Q10 | grant **kolom** ke role non-server | `information_schema.column_privileges` |
+| Q11 | grant **sequence** ke role non-server | `information_schema.role_usage_grants` |
+| Q12 | privilege `service_role` per tabel + flag `has_excess` (TRUNCATE/TRIGGER/REFERENCES) | `information_schema.role_table_grants` |
+| Q13 | ACL `EXECUTE` efektif per grantee (lihat T6.16.3) | `pg_proc` + `aclexplode` |
+| Q14 | **verdict 006**: `CLOSED` / `OPEN` / `NO FUNC` | `pg_proc` + `aclexplode` |
+| Q15 | keberadaan ledger `supabase_migrations.schema_migrations` — dilaporkan, **tidak** diandalkan | `pg_namespace`, `pg_class` |
+
+### T6.16.2 Hasil validasi read-only
+
+Dua lapis validasi, keduanya lokal:
+
+**a. Audit mekanis** — `node tools/qa/preflight-t605.mjs --audit`:
+
+```
+statements found : 15
+SELECT/WITH only : yes
+catalogue views  : 11 recognised
+reads app tables : no
+verdict: READ-ONLY. No ALTER/CREATE/DROP/GRANT/REVOKE/INSERT/UPDATE/DELETE.
+```
+
+Auditor membuang komentar dan literal string lebih dulu, lalu menolak setiap
+statement yang tidak diawali `SELECT`/`WITH`, dan mencari kata terlarang di
+kode yang tersisa. **Audit ini diuji dapat gagal:** berkas berisi `alter default
+privileges`, `delete from public.projects`, dan `grant all` yang disembunyikan
+di dalam komentar → exit 1 dengan 6 temuan, termasuk mengabaikan `grant all`
+di komentar (benar) dan menangkap `delete` (benar).
+
+**b. Dry-run** — `node tools/qa/preflight-t605.mjs --dry-run`, 15 statement
+dijalankan pada empat bentuk skema lokal:
+
+| Skema | Statement jalan | Gagal |
+|---|---|---|
+| OPEN (001–007, bootstrap terbuka) | 15 | 0 |
+| 008 diterapkan | 15 | 0 |
+| 006 setengah berlaku (fungsi di-drop+create ulang) | 15 | 0 |
+| role tanpa kewenangan | 15 | 0 |
+
+Dan yang terpenting, query **membedakan** keadaan:
+
+| Pemeriksaan | OPEN | setelah 008 |
+|---|---|---|
+| Q7 baris default ACL bocor | **2** (satu per owner) | **0** |
+| Q8 policy terlihat public | **9** | **0** |
+| Q9 grant tabel ke non-server | **18** (9 tabel × 2 role) | **0** |
+| Q12 tabel dengan excess `service_role` | **9** | **0** |
+| Q14 verdict 006 | `OPEN` | `CLOSED` |
+
+### T6.16.3 Status migration 006 — bagaimana dibuktikan
+
+**Tidak** disimpulkan dari keberadaan fungsi. 005 membuat fungsi itu dan jelas
+sudah diterapkan; 006 **hanya mengubah privilege**. Yang dibaca adalah ACL.
+
+Jebakan yang harus dihindari, keduanya terukur:
+
+1. **`information_schema.role_routine_grants` tidak cukup.** Saat `proacl`
+   NULL (default PostgreSQL), fungsi punya `EXECUTE` untuk `PUBLIC` dan view
+   itu **menampilkan** baris `PUBLIC`. Tetapi setelah `REVOKE`, view itu tidak
+   menampilkan apa pun untuk `PUBLIC`, sehingga tidak dapat membedakan "sudah
+   dicabut" dari "tidak pernah diberikan" dengan tegas.
+2. **`pg_get_userbyid(0)` mengembalikan teks `'unknown (OID=0)'`, bukan
+   `'PUBLIC'`.** Query naif akan salah melaporkan. Q13/Q14 memetakan OID 0
+   secara eksplisit.
+
+Karena itu Q13/Q14 memakai
+`aclexplode(coalesce(proacl, acldefault('f', proowner)))`.
+
+**Jebakan ketiga yang ikut ditemukan:** `CREATE OR REPLACE FUNCTION`
+mempertahankan `proacl`, tetapi **`DROP` + `CREATE` mengembalikan `EXECUTE`
+ke `PUBLIC`** dan menghapus grant `service_role`. Jadi keadaan "006 pernah
+dijalankan tetapi sudah tidak berlaku" **mungkin terjadi**. Q14 melaporkannya
+sebagai `OPEN` — diuji (edge state "half-006").
+
+**Status 006 di produksi: belum dapat dibuktikan.** Q13/Q14 disiapkan untuk
+menjawabnya; hasilnya harus dibaca dari SQL Editor.
+
+### T6.16.4 Informasi role yang berhasil diperoleh
+
+**Lokal (PGlite), bukan produksi:**
+
+| Bentuk role | `MEMBER` | `USAGE` | superuser | Q3 verdict |
+|---|---|---|---|---|
+| superuser | true | true | true | OK |
+| member INHERIT | true | true | false | OK |
+| member **NOINHERIT** | true | **false** | false | **BLOCKED** |
+| non-member | false | false | false | **BLOCKED** |
+
+Diuji pada skema "tanpa kewenangan": Q1 melaporkan `current_user=migrator
+(super=false)`, Q3 menandai **`postgres` dan `supabase_admin` BLOCKED**, Q4
+menandai `supabase_admin` BLOCKED. Predikat `USAGE OR rolsuper` terbukti cocok
+dengan PostgreSQL (T6.15.3).
+
+**Karakteristik role pelaksana produksi: belum dapat dibuktikan.** Q1–Q4 ada
+untuk mengukurnya.
+
+### T6.16.5 Keterbatasan SQL Editor — role belum tentu sama
+
+Ini keterbatasan yang **tidak** dapat dihilangkan dari sini:
+
+- SQL Editor dasbor menjalankan query sebagai role pilihannya sendiri (umumnya
+  `postgres` atau `supabase_admin`), **bukan** tentu role yang dipakai
+  Supabase CLI/CI saat menerapkan migration.
+- Migration runner dapat berjalan sebagai role lain dengan privilege berbeda.
+  Karena itu Q1 mencetak `current_user` **dan** `session_user`, dan Q3/Q4
+  melaporkan verdict relatif terhadap role yang **sedang menjalankan query**.
+- **Konsekuensi yang harus dibaca dengan hati-hati:** bila Q3/Q4 menunjukkan
+  `OK` di SQL Editor, itu membuktikan bahwa **role SQL Editor** mampu, bukan
+  bahwa **role migration runner** mampu. Untuk menutup celah ini, jalankan
+  preflight yang sama lewat jalur yang benar-benar dipakai untuk menerapkan
+  migration (mis. `supabase db push` dengan role yang sama), atau jalankan
+  `set role <migration_role>;` sebelum Q1–Q4 **di lingkungan yang mengizinkannya**
+  — bukan di SQL Editor produksi, karena itu mengubah sesi.
+
+### T6.16.6 Prosedur menjalankan di Supabase SQL Editor
+
+1. Buka dasbor proyek → **SQL Editor** → **New query**.
+2. Salin **seluruh isi** `tools/qa/preflight-t605.sql` (bukan sebagian; Q14
+   bergantung pada Q13 dan Q3/Q4 pada Q1/Q2).
+3. Jalankan (**Run** / Ctrl+Enter). Semua statement hanya membaca katalog.
+4. Baca hasilnya berurutan:
+   - **Q1** → catat `current_user`, `is_superuser`, `is_inherit`.
+   - **Q3** dan **Q4** → bila ada baris `BLOCKED`, **008 akan gagal** dan
+     menyebut owner tersebut (perilaku T-6.04). Jangan terapkan 008.
+   - **Q7/Q8/Q9/Q11/Q12** → bila masih menunjukkan kebocoran, 008 **belum**
+     berlaku.
+   - **Q13/Q14** → status 006.
+   - **Q15** → apakah ledger ada. **Tidak adanya ledger bukan bukti migration
+     belum diterapkan** (lihat T6.14.2).
+5. **Salin keluaran sebagai teks/tangkapan layar** dan simpan di `docs/`.
+   Jangan menyertakan connection string atau kunci apa pun — preflight tidak
+   memintanya dan tidak mencetaknya.
+6. Bila Q3/Q4 `BLOCKED`, **berhenti**. 008 tidak boleh dijalankan sampai role
+   pelaksana diberi `USAGE` pada owner yang bersangkutan.
+
+### T6.16.7 Bukti tidak ada perubahan produksi
+
+- Preflight **belum dijalankan** di produksi pada sesi ini. Tidak ada koneksi
+  jaringan keluar sama sekali; semua eksekusi di PGlite lokal.
+- Tidak ada kredensial yang dibaca, diminta, atau dicetak:
+  `grep -inE "eyJ|apikey|SUPABASE_SECRET|password|bearer"` pada kedua berkas →
+  **tidak ada hasil**; `preflight-t605.mjs` tidak menyentuh `.env.local`.
+- Audit mekanis menyatakan 15/15 statement `SELECT`; tidak ada
+  `ALTER`/`CREATE`/`DROP`/`GRANT`/`REVOKE`/`INSERT`/`UPDATE`/`DELETE`.
+- Migration 008 **tidak diubah** (sha256 `9c132410…`, sama seperti akhir T-6.04).
+  Migration 001–007 dan 009 tidak disentuh.
+
+### T6.16.8 Berkas yang diubah
+
+| Berkas | Status | Isi |
+|---|---|---|
+| `tools/qa/preflight-t605.sql` | **baru** | 15 query `SELECT` read-only |
+| `tools/qa/preflight-t605.mjs` | **baru** | auditor read-only + dry-run 4 skema |
+| `tools/qa/deploy-t605-runbook.md` | **baru** | panduan deployment + rollback (Bagian D) |
+| `docs/STATUS.md` | diubah | bagian ini |
+
+**Tidak diubah:** migration 001–007 dan 009 (tetap seperti sebelumnya);
+008 juga **tidak** diubah pada sesi ini — sha256 tetap `9c132410…`, sama
+dengan akhir T-6.04. Tidak ada migration 010: tidak ada alasan teknis untuknya.
+
+### T6.16.9 Bukti tes
+
+| Perintah | Hasil |
+|---|---|
+| `node tools/qa/preflight-t605.mjs --audit` | exit 0 — READ-ONLY (dan terbukti dapat gagal) |
+| `node tools/qa/preflight-t605.mjs --dry-run` | exit 0 — 15/15 statement jalan di 4 skema; semua pemeriksaan membedakan state |
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0 — 0 error, 31 warning (baseline) |
+| `npm test` | **1090 lulus / 21 skip** |
+| `npx vitest run test/security/` | **142 lulus / 6 skip** (10 berkas) |
+
+**Pemetaan tes tambahan Bagian C** (semuanya sudah ada, tidak ada yang
+dibuat khusus untuk melaporkan "sudah dites"):
+
+| Yang diminta | Berkas uji |
+|---|---|
+| kedua owner default ACL | `migration-008-owner-coverage.test.ts` |
+| role `NOINHERIT` | idem — "names a NOINHERIT member as denied too" |
+| role tanpa membership | idem — "a superuser with NO membership is allowed" |
+| migration gagal atomik | idem — "changes NOTHING when it aborts" |
+| seluruh route handler | `route-handlers-on-locked-schema.test.ts` (14) |
+| RPC `update_member_profile` | `rls-lockdown.test.ts` (13 rujukan; termasuk "anon cannot call update_member_profile", "member profile edit through the RPC persists", "the RPC refuses a member id that belongs to another project") |
+| privilege akhir `service_role` | `default-privileges.test.ts` (12), `migration-008-grants.test.ts` |
+
+Skrip QA **tidak** ditambahkan ke `package.json` (di luar wewenang tugas ini).
+
+**Pengukuran tambahan sesi ini:**
+
+| Pengukuran | Hasil |
+|---|---|
+| Grant kolom `select (title) on projects to anon` sebelum 008 | hadir |
+| 008 dijalankan | **COMMIT** |
+| Grant kolom setelah 008 | **kosong** (asersi 5d tidak pernah menyala — `revoke all on table` sudah membersihkannya) |
+| Rollback (blok DOWN) pada skema berbentuk produksi | memulihkan 9 policy + 126 grant tabel (termasuk excess `service_role`), **tidak** memulihkan default ACL maupun `EXECUTE` RPC |
+
+### T6.16.10 Yang belum dapat dibuktikan
+
+| Pertanyaan | Status |
+|---|---|
+| Apakah role pelaksana migration produksi punya `USAGE` pada kedua owner? | **belum dapat dibuktikan** — Q3/Q4 harus dijalankan |
+| Apakah SQL Editor memakai role yang sama dengan migration runner? | **belum dapat dibuktikan** — keterbatasan struktural, T6.16.5 |
+| Apakah 006 sudah berlaku di produksi? | **belum dapat dibuktikan** — Q14 harus dijalankan |
+| Apakah 008 sudah berlaku di produksi? | **belum dapat dibuktikan** — Q7/Q8/Q9/Q12 harus dijalankan |
+| Apakah 008 akan commit bila dijalankan? | **belum dapat dibuktikan** — bergantung pada Q3 |
+
+---
+
+## T-6.06 — Verifikasi kesiapan deployment migration 008
+
+Tanggal sesi: 2026-12-02. PRD Bagian 10 (Keamanan), Fase 0.
+
+**Putusan: BLOCKED.**
+
+`BLOCKED` bukan penilaian atas kualitas 008 — 008 lulus seluruh pemeriksaan
+lokal dan seluruh tes. `BLOCKED` berarti prasyarat produksi belum terbukti:
+hasil preflight belum ada, status 006 belum diketahui, dan kewenangan role
+pelaksana belum diukur. Sesuai definisi tugas, salah satu saja sudah cukup
+untuk `BLOCKED`.
+
+Berkas 008 **tidak diubah** pada sesi ini (sha256 tetap `9c132410…`). Tidak ada
+migration baru.
+
+### T6.17.1 Berkas yang diperiksa
+
+| Berkas | Diperiksa |
+|---|---|
+| `supabase/migrations/001`–`009` | ya — 008 baris 1–587 dibaca langsung, tidak dari ringkasan |
+| `supabase/migrations/006_restrict_member_profile_rpc.sql` | ya — verbatim |
+| `test/security/*` (12 berkas) | ya — nama tes dan assertion dibaca |
+| `tools/qa/preflight-t605.sql` | ya — 15 statement |
+| `tools/qa/preflight-t605.mjs` | ya — auditor + dry-run |
+| `tools/qa/deploy-t605-runbook.md` | ya — seluruh bagian |
+| `package.json` | ya — 6 script: `dev`, `build`, `start`, `lint`, `test`, `typecheck` |
+| `supabase/` | ya — hanya berisi `migrations/`; **tidak ada** `config.toml`, tidak ada tautan CLI |
+
+### T6.17.2 Perintah pengujian dan hasil aktual
+
+| Perintah | Hasil | Catatan |
+|---|---|---|
+| `npm run typecheck` (`npx tsc --noEmit`) | exit 0 | — |
+| `npm run lint` (`eslint`) | exit 0 — 0 error, 31 warning | warning = baseline, bukan dari T-6.06 |
+| `npm test` (`vitest run`) | exit 0 — **1090 lulus / 21 skip / 0 gagal** (1111) | — |
+| `npx vitest run test/security/` | exit 0 — **142 lulus / 6 skip / 0 gagal** (148), 10 berkas | — |
+| `npx vitest run test/security/rls-lockdown.test.ts` | exit 0 — **74 lulus** | termasuk RPC EXECUTE |
+| `node tools/qa/preflight-t605.mjs --audit` | exit 0 — 15 statement, semua `SELECT`/`WITH`, 0 app table | read-only terbukti |
+
+Tidak ada tes yang dibuat atau diubah untuk sesi ini. Tidak ada skrip baru.
+
+### T6.17.3 Bukti yang tersedia (lokal)
+
+| Aturan yang diminta tugas | Bukti | Status |
+|---|---|---|
+| Owner dari `pg_class` ∪ `pg_default_acl` ∪ `current_user` | 008 baris 319–341 | **lulus** |
+| `postgres` dan `supabase_admin` diproses | diuji "owner with ONLY a default acl … is still processed" | **lulus** |
+| Gagal mengubah default privileges → transaksi batal | 008 baris 347–372; diuji "changes NOTHING when it aborts" | **lulus** |
+| RLS tidak memberi akses public/anon/authenticated | asersi 5b baris 485–505 | **lulus** |
+| `service_role` hanya SELECT/INSERT/UPDATE/DELETE | asersi tabel teruji; `role_table_grants` = 4 privilege | **lulus (tabel)** |
+| TRUNCATE/TRIGGER/REFERENCES tidak tertinggal | diuji "no longer holds …" + "can no longer TRUNCATE" | **lulus (tabel)** |
+| Asersi memeriksa seluruh objek & privilege | 5a tabel+RLS, 5b policy, 5c tabel, 5d kolom, 5e sequence, 5f default ACL | **lulus** |
+| Tidak diam-diam melewati owner | `raise exception` menyebut **semua** owner yang ditolak, sebelum ada perubahan | **lulus** |
+
+### T6.17.4 Temuan baru sesi ini
+
+**F-6.06-01 — komentar 008 berbeda dari keadaan default ACL yang tersimpan. Risiko: RENDAH.** PRD §10. Berkas: `008_lock_down_rls_public_policies.sql` baris 167 vs `pg_default_acl`.
+
+Komentar baris 167 menyatakan "`maintain` (PG 17+) is not granted either".
+Diukur pada PGlite (PostgreSQL 19), setelah 008 dijalankan pada skema
+berbentuk produksi, `pg_default_acl` untuk `supabase_admin` berbunyi
+`{service_role=arwdm/supabase_admin}` — `m` (MAINTAIN) masih ada. Untuk
+`postgres` hasilnya `arwd` bila hanya `supabase_admin` yang punya default ACL,
+dan `arwdm` bila **kedua** owner punya.
+
+Yang **tidak** terjadi (dua hipotesis saya diuji dan **digugurkan**, dicatat
+agar tidak diulang):
+
+- Tabel yang dibuat **setelah** 008 tetap menerima tepat
+  `DELETE, INSERT, SELECT, UPDATE`, baik dibuat oleh `postgres` maupun
+  `supabase_admin`. `grant select, insert, update, delete` yang menyusul
+  menimpa entri `m` itu.
+- `MAINTAIN` tidak memberi kemampuan tambahan yang terukur. Kandidatnya
+  `ANALYZE`; diukur, `ANALYZE` **diizinkan bahkan tanpa grant apa pun** (PG 19
+  mengizinkannya bagi role yang dapat membaca tabel). Jadi sisa `m` tidak
+  membuka operasi baru.
+
+Karena itu ini **bukan** celah keamanan yang dapat dieksploitasi, dan **tidak**
+perlu migration 010: 008 tidak diubah, dan tidak ada perilaku yang perlu
+diperbaiki hari ini. Yang perlu dilakukan hanyalah: saat deployment, catat
+`pg_default_acl` **apa adanya** untuk kedua owner, jangan mengandaikan `arwd`.
+Catatan ini sudah ditambahkan ke §5 runbook.
+
+**F-6.06-02 — tidak ada tes yang memeriksa default ACL `service_role` di `pg_default_acl`. Risiko: RENDAH.** PRD §10. Berkas: `test/security/default-privileges.test.ts`.
+
+Seluruh tes yang ada memeriksa `information_schema.role_table_grants` (tabel
+yang **sudah ada**). Asersi 5f sengaja mengecualikan `service_role`. Akibatnya
+F-6.06-01 tidak terdeteksi oleh tes mana pun. Ini keterbatasan cakupan tes,
+bukan kegagalan tes; `npm test` tetap 1090 lulus.
+
+### T6.17.5 Migration 006
+
+**Status: UNKNOWN.**
+
+Yang **dapat** dibuktikan secara lokal: dengan 005+006 diterapkan, `EXECUTE`
+hanya untuk owner dan `service_role`; `anon` ditolak
+(`test/security/rls-lockdown.test.ts`, "anon and authenticated hold no EXECUTE
+on the RPC", lulus). Ini membuktikan **perilaku kode**, bukan keadaan produksi.
+
+Yang **tidak** dapat dibuktikan dari mesin ini:
+
+- riwayat migration produksi — tidak ada ledger yang dapat diakses;
+- `supabase/` tidak berisi `config.toml` maupun tautan CLI, sehingga
+  `supabase migration list` tidak dapat dijalankan;
+- keberadaan fungsi `update_member_profile` **tidak** membuktikan 006
+  diterapkan: 005 yang membuat fungsi, 006 hanya mengubah privilege. `DROP` +
+  `CREATE` juga mengembalikan `EXECUTE` ke `PUBLIC` (diukur), sehingga "006
+  pernah jalan" dan "006 berlaku sekarang" adalah dua hal berbeda.
+
+Jadi: **UNKNOWN**, dan hanya Q13/Q14 preflight yang dapat mengubahnya menjadi
+`CLOSED` atau `OPEN`.
+
+### T6.17.6 Production preflight
+
+| Aspek | Keadaan |
+|---|---|
+| Berkas SQL | **tersedia** — `tools/qa/preflight-t605.sql`, 15 statement |
+| Read-only | **terbukti** — audit 15/15 `SELECT`; diuji dapat gagal |
+| Menjawab `current_user`/`session_user` | ya (Q1) |
+| `rolsuper`/`rolinherit` | ya (Q1, Q2) |
+| `pg_has_role…'USAGE'` kedua owner | ya (Q2, Q3, Q4) |
+| Owner seluruh tabel & fungsi | ya (Q5, Q6) |
+| Default privilege kedua owner | ya (Q7) |
+| Policy & privilege pada 9 tabel | ya (Q8–Q12) |
+| `EXECUTE` RPC | ya (Q13, Q14) |
+| **Hasil dari produksi** | **belum ada / belum diverifikasi** |
+
+Tidak ada hasil preflight produksi tersimpan di repositori mana pun. Dua
+kemunculan kata kunci di `docs/STATUS.md` dan runbook adalah **instruksi**,
+bukan luaran. Sampai hasilnya dicatat, prasyarat produksi tidak terbukti.
+
+### T6.17.7 Daftar blocker
+
+| # | Blocker | Menutup dengan |
+|---|---|---|
+| B-1 | Hasil preflight produksi belum ada | jalankan `preflight-t605.sql` di SQL Editor, catat Q1–Q15 |
+| B-2 | Kewenangan role pelaksana pada kedua owner belum diukur | Q3/Q4 harus `OK` seluruhnya |
+| B-3 | SQL Editor belum tentu = migration runner | jalankan preflight lewat jalur penerapan yang sebenarnya (runbook §3.4) |
+| B-4 | Status 006 = UNKNOWN | Q13/Q14 |
+| B-5 | Status 008 di produksi belum diketahui | Q7–Q12 |
+| B-6 | Persetujuan pengguna untuk deployment belum ada | keputusan pengguna |
+
+B-1 s.d. B-2 **saling bergantung**: satu eksekusi preflight menutup keduanya
+sekaligus.
+
+### T6.17.8 Langkah berikutnya (terkecil lebih dulu)
+
+1. Jalankan `tools/qa/preflight-t605.sql` di SQL Editor produksi (**read-only**,
+   tidak mengubah apa pun) dan simpan Q1–Q15 apa adanya. Ini menutup B-1.
+2. Baca Q3/Q4. Bila ada `BLOCKED`, **berhenti** — B-2 belum tertutup dan 008
+   akan batal secara atomik. Bila semua `OK`, B-2 tertutup untuk role SQL
+   Editor; lanjut ke 3 untuk menutup B-3.
+3. Ulangi preflight lewat jalur yang akan dipakai menerapkan migration. Bila
+   role-nya sama, B-3 tertutup; bila berbeda dan tidak dapat dijalankan, B-3
+   **tetap terbuka**.
+4. Catat Q13/Q14 (menutup B-4) dan Q7–Q12 (menutup B-5). Ini juga menjadi
+   baseline "sebelum" untuk runbook §2.3.
+5. Baru setelah B-1..B-5 tertutup, putusan dapat diajukan ulang sebagai
+   `READY`. Deployment tetap menunggu persetujuan eksplisit (B-6).
+
+### T6.17.9 Yang diubah pada sesi ini
+
+| Berkas | Perubahan | Alasan |
+|---|---|---|
+| `tools/qa/deploy-t605-runbook.md` | §7.4: ditambahkan peringatan eksplisit bahwa membuka kembali policy/privilege **bukan** rollback keamanan yang dapat diterima | diminta Bagian 5 tugas; sebelumnya hanya diimplikasikan |
+| `tools/qa/deploy-t605-runbook.md` | §5: catatan bahwa Q12 tidak membaca `pg_default_acl`, plus temuan F-6.06-01 | mencegah operator mengandaikan ACL berbunyi `arwd` |
+| `docs/STATUS.md` | bagian ini | diminta tugas |
+
+Tidak ada perubahan pada migration, tes, atau produksi.
+
+---
+
+## T-6.06 (lanjutan) — Pemulihan kewenangan migration: supabase_admin
+
+Tanggal sesi: 2026-12-02. PRD Bagian 9, 10, 16. **Migration 008 gagal di
+produksi** saat dijalankan lewat SQL Editor. Sesi ini hanya menyelidiki dan
+menyiapkan strategi; **produksi tidak disentuh**.
+
+### T6.18.0 Kejadian
+
+```
+P0001: T-6.04: cannot alter default privileges for owner role(s):
+supabase_admin (needs USAGE on supabase_admin;
+current_user=postgres, superuser=false, member=false)
+```
+
+Transaksi di-rollback. **Migration 008 belum diterapkan di produksi.**
+
+### T6.18.1 Penyebab kegagalan (dengan bukti)
+
+Error berasal dari gate 008 baris 347–372: predikat
+`pg_has_role(current_user, X, 'USAGE') OR rolsuper` menolak sebelum ada
+perubahan. Yang perlu dijelaskan bukan *mengapa gate bekerja* (itu memang
+tujuannya), melainkan **mengapa `supabase_admin` ada di daftar owner padahal
+`postgres` tidak berwenang atasnya**.
+
+Bukti terukur (skema berbentuk produksi: role `migrator` non-superuser
+menjalankan 001–007, `supabase_admin` hanya memegang default ACL):
+
+| Pengukuran | Hasil |
+|---|---|
+| `pg_class` owner di `public` | `migrator` 9 tabel + 11 indeks; **`supabase_admin` 0** |
+| `pg_proc` owner `update_member_profile` | `migrator`; **`supabase_admin` 0** |
+| `pg_default_acl` pemilik baris | **`supabase_admin` saja** |
+| Reproduksi error | **identik**: `USAGE=false, MEMBER=false, superuser=false` |
+
+Jadi `supabase_admin` masuk daftar **hanya dari sumber (b)**, yaitu
+`pg_default_acl`. Itu bukan kesalahan logika 008 — T-6.03 memang menambahkan
+sumber (b) supaya default ACL `supabase_admin` ikut ditutup.
+
+**Akar masalah sebenarnya ada di pengujian, bukan di SQL.** Seluruh tes lokal
+berjalan sebagai role bootstrap PGlite yang **superuser**
+(`current_user=postgres, rolsuper=true` — diukur). Karena `rolsuper` bernilai
+true, gate `USAGE OR rolsuper` selalu lolos, sehingga jalur yang gagal di
+produksi **tidak pernah diuji**. Produksi melaporkan nama role yang sama
+(`postgres`) dengan `superuser=false`. Nama sama, kewenangan berbeda.
+
+Konfirmasi dari dokumentasi Supabase (bukan tebakan):
+
+- Halaman "Postgres Roles": `postgres` = "admin privileges";
+  `supabase_admin` = "An internal role Supabase uses for administrative tasks,
+  such as running upgrades and automations."
+- KB "The `postgres` role isn't a superuser": `postgres` tidak dapat menjadi
+  `supabase_admin`.
+- KB "Can't change the default privileges of supabase_admin in the public
+  schema": `alter default privileges` hanya berfungsi untuk diri sendiri dan
+  role yang menjadi anggotanya; di Postgres 15 gagal dengan
+  `must be member of role "supabase_admin"`.
+
+### T6.18.2 Role dan ownership yang ditemukan
+
+| Role | Peran | Memiliki objek aplikasi? | Dapat diubah `postgres`? |
+|---|---|---|---|
+| `supabase_admin` | role platform internal | **tidak** (0 dari `pg_class`/`pg_proc`) | **tidak** |
+| `postgres` (produksi) | role admin, **non-superuser** | ya — tabel & RPC aplikasi | ya (miliknya sendiri) |
+| `service_role`/`anon`/`authenticated` | role API | tidak | — |
+
+**Kesimpulan langkah 4: `supabase_admin` adalah role platform, bukan pembuat
+objek aplikasi.** Ini terukur, bukan asumsi: ia tidak memiliki satu pun tabel,
+indeks, atau fungsi di `public`.
+
+### T6.18.3 Alternatif yang diuji
+
+Semua diuji pada PGlite dengan `postgres` **non-superuser**; setiap percobaan
+di-rollback.
+
+| Alternatif | Dapat dijalankan? | Privilege diperlukan | Risiko | Dampak tabel baru |
+|---|---|---|---|---|
+| **A. Jalankan sebagai role berwenang** (superuser / anggota `supabase_admin`) | **belum dapat dibuktikan** | superuser, atau `grant supabase_admin to <role>` | **tinggi**: melebarkan role admin | tidak ada (paling bersih bila tersedia) |
+| **B. Amankan objek `postgres`, lewati default ACL `supabase_admin`** | SQL-nya jalan | tidak ada tambahan | **tinggi** — lihat T6.18.4 | tabel dibuat `supabase_admin` **bocor ke anon** |
+| **C. Mekanisme resmi Supabase** (`supabase db push` / CI) | **belum dapat dibuktikan** | tidak ada tambahan | **rendah** — jalur yang didukung | sama dengan A |
+| D. `SET ROLE supabase_admin` | **ditolak** | — | — | — |
+| E. Ubah `pg_default_acl` langsung / `DROP OWNED` | **ditolak** | superuser | — | — |
+| F. Event trigger penjaga tabel baru | **ditolak** | superuser | — | — |
+
+Rincian penolakan (diukur, `permission denied`):
+
+- `alter default privileges for role supabase_admin` → `permission denied to change default privileges`
+- `drop owned by supabase_admin` → `permission denied to drop objects`
+- `delete from pg_default_acl` → `permission denied for table pg_default_acl`
+- `grant supabase_admin to migrator` → `permission denied to grant role`
+- `create event trigger` → `permission denied to create event trigger` (hanya superuser)
+
+### T6.18.4 Mengapa strategi B berbahaya (temuan penting)
+
+Komentar 008 baris 305–310 menyatakan owner yang tidak tercakup "fails closed".
+**Itu tidak benar untuk kasus yang justru terjadi.** Diukur: bila pemilik
+default ACL terbuka **adalah** owner yang dilewati, tabel yang ia buat
+**mendapat 14 grant** ke `anon`/`authenticated` (SELECT/INSERT/UPDATE/DELETE/
+TRUNCATE/REFERENCES/TRIGGER masing-masing). Tabel yang dibuat role tercakup: 0.
+
+Jadi melewati `supabase_admin` bukan jalan aman; itu menutup celah untuk tabel
+yang ada hari ini tetapi **membiarkan celah terbuka untuk tabel besok**.
+Ini juga alasan 3d sengaja tidak `continue`.
+
+### T6.18.5 Strategi yang direkomendasikan
+
+**Rekomendasi: C lebih dulu, A sebagai cadangan; B ditolak.**
+
+1. **C — terapkan lewat jalur resmi Supabase** (`supabase db push`, atau
+   runner CI proyek). Jalur ini yang didukung dan tidak menambah privilege.
+   **Belum dapat dibuktikan** dari mesin ini apakah role-nya berbeda dari SQL
+   Editor; yang membuktikan hanya menjalankan Q1–Q4 preflight lewat jalur itu.
+2. **A — bila C tetap gagal**, minta pemilik proyek memberi kewenangan yang
+   **seminimal mungkin**. `grant supabase_admin to postgres` **dilarang** oleh
+   tugas dan tidak direkomendasikan. Alternatif yang lebih sempit: memberi
+   `USAGE` hanya selama deployment lalu mencabutnya kembali — tetap merupakan
+   perubahan role produksi dan butuh persetujuan eksplisit.
+3. **B — ditolak**, karena T6.18.4 menunjukkan hasilnya tidak aman.
+
+**Bila default ACL `supabase_admin` tidak dapat diubah, R7 TIDAK boleh
+diklaim selesai.** Yang dapat diklaim hanya: objek milik `postgres` aman, dan
+seluruh tabel yang ada hari ini aman (langkah 2 + 3b 008). Yang **tidak**
+dapat diklaim: tabel baru yang dibuat oleh `supabase_admin`.
+
+**008 tidak diubah sesi ini.** Alasannya: strategi yang benar (C) tidak
+membutuhkan perubahan SQL; dan mengubah 008 untuk melewati `supabase_admin`
+akan mengubah kegagalan-aman menjadi kegagalan-tidak-aman (T6.18.4). Gate yang
+menolak adalah perilaku yang benar.
+
+### T6.18.6 Asersi 5a–5f dan policy
+
+Tidak dilemahkan, tidak diubah. Tidak ada policy yang dibuka; tidak ada
+privilege baru untuk `anon`/`authenticated`/`PUBLIC`.
+
+### T6.18.7 Tes regresi baru
+
+Berkas: `test/security/migration-008-nonsuperuser-executor.test.ts` — **6 tes**,
+semuanya lulus. Ini menutup celah yang membuat suite hijau sementara produksi
+gagal: semua tes lain berjalan sebagai superuser.
+
+| Tes | Menjamin |
+|---|---|
+| refuses, names supabase_admin | 008 menolak atomik dan menyebut owner |
+| changes nothing when it refuses | 9 policy, 18 grant, default ACL bocor **identik** sebelum & sesudah |
+| membership without inheritance still fails | `MEMBER=true` tapi `USAGE=false` tetap ditolak |
+| WITH inheritance it commits | kegagalan karena kewenangan, bukan SQL |
+| cannot reach by any route | 4 jalur semua `permission denied` |
+| skipping the uncovered owner would NOT fail closed | tabel `supabase_admin` bocor 14 grant ke anon |
+
+### T6.18.8 Bukti tes
+
+| Perintah | Hasil |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0 — 0 error, 31 warning (baseline) |
+| `npm test` | **1096 lulus / 21 skip / 0 gagal** (1117) — naik 6 dari 1090 |
+| `npx vitest run test/security/` | **148 lulus / 6 skip / 0 gagal** (154), 11 berkas |
+
+Migration 008 sha256 tetap `9c132410…` — tidak diubah.
+
+### T6.18.9 Risiko yang tersisa
+
+| Risiko | Status |
+|---|---|
+| Tabel baru dibuat `supabase_admin` → bocor ke `anon` | **terbuka** sampai default ACL-nya ditutup |
+| Role yang menjalankan `supabase db push` | **belum dapat dibuktikan** |
+| Apakah `supabase_admin` benar-benar tidak pernah membuat tabel di `public` produksi | **belum dapat dibuktikan** (hanya diukur strukturnya: 0 objek saat ini) |
+| R7 keseluruhan | **belum selesai**; hanya bagian `postgres` yang dapat diklaim |
+
+### T6.18.10 Langkah berikutnya
+
+1. Jalankan `tools/qa/preflight-t605.sql` di SQL Editor; catat **Q3/Q4** (konfirmasi
+   `supabase_admin` `BLOCKED` untuk `postgres`) dan **Q5** (pemilik 9 tabel).
+2. Terapkan 008 lewat `supabase db push` / CI (strategi C) — **butuh persetujuan**.
+   Jalankan preflight yang sama lewat jalur itu untuk menutup pertanyaan role.
+3. Bila C juga gagal dengan error yang sama, ajukan ke pemilik proyek keputusan
+   strategi A dengan kewenangan seminimal mungkin.
+4. Setelah 008 berhasil, verifikasi Q7/Q8/Q9/Q12 dan catat `pg_default_acl`
+   **apa adanya** (termasuk sisa `m` bila ada — lihat T6.17.4).
+
+### T6.18.11 Berkas yang diubah
+
+| Berkas | Perubahan |
+|---|---|
+| `test/security/migration-008-nonsuperuser-executor.test.ts` | **baru** — 6 tes regresi eksekutor non-superuser |
+| `docs/STATUS.md` | bagian ini |
+
+Migration 001–009 tidak diubah. Tidak ada migration baru. Produksi tidak
+disentuh.
+
+---
+
+## T-6.02 — Penutupan R7 (default privileges) dan R8 (privilege `service_role`)
+
+Tanggal sesi: 2026-12-02. Tugas lanjutan dari T-6.01, PRD §9, §10, §16.
+Cakupan: dua batas residual yang dicatat T6.9 — **R7** dan **R8**.
+
+**Sifat pekerjaan:** hanya migrasi `008` (belum pernah dijalankan ke produksi,
+lihat T6.13.5) diperluas; semuanya diuji pada database lokal (PGlite). Produksi
+**tidak disentuh**.
+
+### T6.13.1 Ringkasan
+
+| Batas | Status sebelum | Status sesudah | Bukti |
+|---|---|---|---|
+| **R7** — tabel baru mewarisi akses terbuka | **TERBUKA** — diukur: tabel baru mendapat `anon=arwdDxtm` | **TERTUTUP untuk role yang tercakup** — tabel baru hanya mendapat `service_role` + owner | T6.13.2 |
+| **R8** — `service_role` memegang TRUNCATE/TRIGGER/REFERENCES | **TERBUKA** — diukur: `arwdDxtm` | **TERTUTUP** — kini tepat `SELECT/INSERT/UPDATE/DELETE` | T6.13.3 |
+
+### T6.13.2 R7 — default privileges
+
+**a. Default privileges efektif sebelum perbaikan** (dibaca dari `pg_default_acl`,
+bukan diasumsikan):
+
+| Owner | Schema | Objek | ACL |
+|---|---|---|---|
+| `postgres` | `public` | tabel (`r`) | `{anon=arwdDxtm, authenticated=arwdDxtm, service_role=arwdDxtm}` |
+| `postgres` | `public` | sequence (`S`) | `{anon=rwU, authenticated=rwU, service_role=rwU}` |
+
+**b. Apakah tabel baru benar-benar mewarisi akses anon?** **Ya — dibuktikan
+dengan tes**, bukan disimpulkan. `test/security/default-privileges.test.ts`
+membuat tabel baru lalu membaca `information_schema`:
+
+```
+precondition: before 008, a new table was handed to anon by default
+  → grants.anon = [SELECT, INSERT, …], grants.authenticated = [DELETE, …]   ✔ terbukti
+```
+
+**c. `ALTER DEFAULT PRIVILEGES` untuk role yang benar.** Ini bagian yang tidak
+boleh ditebak, dan ada jebakan nyata di dalamnya. **Diukur:**
+
+```
+alter default privileges for role postgres in schema public grant all on tables to anon;
+create table by_postgres  → owner=postgres  grantees=[anon, postgres]
+set role migrator; create table by_migrator
+                          → owner=migrator  grantees=[migrator]      ← anon TIDAK dapat apa-apa
+```
+
+Artinya **satu `ALTER DEFAULT PRIVILEGES` tidak mengamankan semua role pembuat
+objek** — persis peringatan di tugas. Karena itu migrasi **tidak menulis nama
+role apa pun**, melainkan **menderivasi** daftar owner dari katalog:
+
+```sql
+select array_agg(distinct pg_get_userbyid(c.relowner)::name)
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+ where n.nspname = 'public';
+```
+
+lalu untuk setiap owner itu (plus `current_user`) menetapkan:
+
+| Statement | Tujuan |
+|---|---|
+| `revoke all on tables from public, anon, authenticated` | mencabut **aturan bootstrap terbuka** — bukan sekadar menimpanya |
+| `revoke all on sequences from public, anon, authenticated` | sama untuk sequence |
+| `revoke truncate, trigger, references on tables from service_role` | menutup R8 juga untuk tabel masa depan |
+| `grant select, insert, update, delete on tables to service_role` | server tetap bisa bekerja |
+| `grant usage, select on sequences to service_role` | idem |
+
+Role yang tidak dapat disentuh (`pg_has_role(current_user, owner, 'MEMBER')`
+salah) **dilewati dengan `raise notice`**, bukan dianggap beres.
+
+**Batas penting yang dicatat, bukan diklaim tertutup:** default privileges hanya
+berlaku untuk owner yang tercakup. Tabel yang dibuat oleh role **lain** tidak
+mendapat default itu — tetapi **tetap tidak mendapat akses anon**, karena aturan
+bootstrap terbuka sudah dicabut sehingga fallback-nya "owner saja". Arah
+kegagalannya **fail-closed**, dan itu diuji:
+
+```
+a table created by a DIFFERENT role does not inherit postgres defaults
+  → grants.anon = undefined, grants.authenticated = undefined     ✔
+  → grants.service_role = undefined   (tertutup, tapi perlu sweep 3b agar server bisa akses)
+```
+
+**d. Tes tabel baru dalam transaksi lokal.** `test/security/default-privileges.test.ts`
+(12 tes) membuat tabel dan sequence baru, lalu memeriksa privilege tabel **dan**
+keanggotaan `pg_default_acl`:
+
+- tabel baru oleh role migrasi → `anon`/`authenticated`/`PUBLIC` **tidak ada**;
+- tabel baru oleh role lain → juga **tidak ada**;
+- sequence baru → `anon`/`authenticated`/`PUBLIC` **tidak ada**;
+- **tidak ada satu pun baris `pg_default_acl`** yang memberi `anon`/`authenticated`/`PUBLIC`;
+- menjalankan ulang 008 memberi `service_role` akses ke tabel bentukan role lain.
+
+**e. Asersi di dalam migrasi.** Langkah baru **5f** menolak commit bila masih ada
+baris `pg_default_acl` yang memberi `anon`/`authenticated`/`PUBLIC`. Jadi migrasi
+gagal keras kalau R7 belum tertutup, alih-alih diam-diam lolos.
+
+### T6.13.3 R8 — privilege `service_role`
+
+**a. Penelusuran pemakaian.** Dicari di seluruh `app/`, `lib/`, dan migration:
+
+| Privilege | Dipakai kode? | Bukti |
+|---|---|---|
+| `TRUNCATE` | **tidak** | `grep -rniE '\btruncate\b' app lib` → hanya 1 hasil: kelas CSS `truncate` di `result-client.tsx:1810` |
+| `TRIGGER` | **tidak** | `grep -rniE '\btrigger\b' app lib` → hanya 1 hasil: komentar di `how-it-works/page.tsx:294` |
+| `REFERENCES` | **tidak** | `grep -rniE '\breferences\b' app lib` → 0 hasil kode |
+| `create trigger` / `foreign key` di migration | tidak ada | `grep -rnE 'add constraint\|foreign key\|create trigger'` → 0 |
+
+Operasi yang benar-benar dipakai aplikasi (dihitung dari pemanggilan
+supabase-js): `.select()` 28×, `.insert()` 6×, `.update()` 2×, `.upsert()` 1×,
+`.delete()` 1×, `.rpc()` 1×. `upsert` dikompilasi PostgREST menjadi
+`INSERT … ON CONFLICT DO UPDATE`, yang hanya butuh INSERT+UPDATE.
+
+**b. Pencabutan.** Langkah **3a** menambahkan
+`revoke truncate, trigger, references on table <9 tabel> from service_role`,
+dan langkah **3b** melakukan hal yang sama untuk tabel yang disapu. Pencabutan
+dilakukan **setelah** `grant select, insert, update, delete` — `grant` menambah
+hak, tidak memangkas, jadi tanpa revoke ini ketiganya tetap tertinggal.
+
+**c. Bukti pencabutan aman, bukan asumsi.** Empat tes:
+
+```
+keeps SELECT/INSERT/UPDATE/DELETE on all nine tables      → ['DELETE','INSERT','SELECT','UPDATE']  ✔
+no longer holds TRUNCATE, TRIGGER or REFERENCES           → 9/9 tabel                                ✔
+the owner keeps full rights, so DDL still works           → postgres = 7 privilege                   ✔
+service_role can no longer TRUNCATE (behavioural)         → permission denied; 0 baris hilang         ✔
+```
+
+**d. Bukti revoke ini *load-bearing*.** Tes terakhir menghapus **kedua** statement
+revoke dari 008 lalu menjalankannya: `service_role` kembali memegang
+`REFERENCES, TRIGGER, TRUNCATE`. Jadi asersi "sudah dicabut" memang tentang
+migrasi ini, bukan keadaan bawaan skema.
+
+### T6.13.4 Hasil tes
+
+| Perintah (dari `package.json`) | Hasil |
+|---|---|
+| `npm run typecheck` | **exit 0** |
+| `npm run lint` | **0 error**, 31 warning (baseline tidak berubah) |
+| `npm test` | **1077 lulus / 21 skip** (T-6.01: 1065) |
+| `npx vitest run test/security/` | **129 lulus / 6 skip** (9 berkas) |
+| `node tools/qa/verify-t601-inventory.mjs` | 9/9 `http=200`; katalog R7/R8 `404` (tetap tak terverifikasi) |
+
+Cakupan yang diminta tugas, semuanya ada tesnya:
+
+| Yang diuji | Berkas |
+|---|---|
+| tabel yang sudah ada | `migration-008-grants.test.ts`, `rls-lockdown.test.ts` |
+| tabel baru oleh role migrasi | `default-privileges.test.ts` |
+| tabel baru oleh role **lain** | `default-privileges.test.ts` |
+| `anon` & `authenticated` | `rls-lockdown.test.ts`, `role-separation.test.ts` |
+| `service_role` | `default-privileges.test.ts`, `rls-lockdown.test.ts` |
+| privilege tabel/kolom/sequence/default | `default-privileges.test.ts` + asersi 5c/5d/5e/5f |
+| route handler tetap jalan | `route-handlers-on-locked-schema.test.ts` (14 tes) |
+
+### T6.13.5 Dampak terhadap route handler
+
+**Tidak ada.** Seluruh 14 tes route handler lulus dengan privilege yang sudah
+dipangkas: `POST /api/projects`, `GET/POST members`, `GET/POST events`,
+`GET tasks`. Yang dibutuhkan PostgREST hanya SELECT/INSERT/UPDATE/DELETE, dan
+keempatnya dipertahankan. `upsert` pada `embedding_cache` tetap bekerja
+(INSERT+UPDATE). Pencabutan TRUNCATE/TRIGGER/REFERENCES tidak menyentuh satu pun
+operasi aplikasi karena tidak ada kode yang memakainya.
+
+Owner tabel (`postgres`) tetap memegang 7 privilege, jadi DDL dan pembuatan FK
+oleh migrasi **tidak** terpengaruh — diuji ("the owner keeps full rights").
+
+### T6.13.6 Status produksi — **tetap BELUM TERVERIFIKASI**
+
+R7 dan R8 **tidak dapat diverifikasi di produksi** dari mesin ini, dan tidak
+diklaim selesai:
+
+| Yang dicoba | Hasil |
+|---|---|
+| `/rest/v1/pg_default_acl` (R7) | **404** — PostgREST tidak mengekspos katalog |
+| `/rest/v1/pg_roles` (R7 owner) | **404** |
+| Uji TRUNCATE sebagai `service_role` (R8) | **tidak dicoba** — PostgREST tidak punya verb TRUNCATE, dan mengujinya akan menghapus data |
+| `pg_policies` / riwayat migrasi | **404** |
+| Kunci `anon` untuk uji RLS | **tidak ada** di repo |
+
+`service_role` melewati RLS sepenuhnya, sehingga observasi dari mesin ini
+**identik** dengan maupun tanpa 008. Karena itu:
+
+- **NFR-14 di produksi: TIDAK LULUS / tidak dapat diverifikasi.** R7 dan R8
+  tertutup **secara lokal dan teruji**; penerapannya ke produksi masih
+  **BLOCKED** sampai 008 dijalankan dan diverifikasi sebagai `anon`.
+
+### T6.13.7 Berkas yang diubah
+
+| Berkas | Status | Isi |
+|---|---|---|
+| `supabase/migrations/008_lock_down_rls_public_policies.sql` | diubah | langkah **3a** (revoke R8), **3d** (default privileges, owner diderivasi), asersi **5f**, revoke R8 di sweep 3b, komentar diperbarui |
+| `test/security/default-privileges.test.ts` | **baru** | 12 tes R7 + R8 |
+| `test/security/migration-008-grants.test.ts` | diubah | 2 tes yang mengunci batas R7 lama kini mengunci R7 **tertutup** |
+| `test/security/migration-008-safety.test.ts` | diubah | precondition sweep disesuaikan: tabel baru kini lahir tertutup |
+| `tools/qa/verify-t601-inventory.mjs` | diubah | bagian 4 (R7/R8 katalog) dan 5 (batas TRUNCATE) |
+| `docs/STATUS.md` | diubah | bagian ini; T6.9 R7/R8 ditandai selesai-lokal |
+
+Tidak ada migration baru. Tidak ada perubahan data, skema bisnis, alur aplikasi,
+provider AI, atau sistem scoring. Tidak ada commit/push.
+
+### T6.13.8 Konfirmasi produksi tidak disentuh
+
+Tidak ada migration dijalankan ke produksi, tidak ada DDL/DML. Satu-satunya
+kontak adalah `GET` lewat `verify-t601-inventory.mjs`, yang menolak metode
+selain `GET`. Hasil sesi ini (2026-12-02): 9/9 tabel `http=200` dengan
+`service_role`; tanpa kunci `401`; `pg_policies`, `pg_default_acl`, `pg_roles`,
+`schema_migrations` semuanya `404`.
+
+---
+
+## T-6.07 — Audit fitur "Bagikan tautan proyek" (FR-01, US-01, US-02)
+
+Tanggal sesi: 2026-12-01. Cakupan: FR-01 "Tautan akses proyek", PRD US-01
+("Sistem menghasilkan tautan akses proyek"), US-02, dan MVP journey langkah 4
+("Ketua membagikan tautan proyek kepada anggota").
+
+### T7.1 Kebutuhan PRD yang relevan
+
+| Lokasi PRD | Bunyi | Arti teknis |
+|---|---|---|
+| §4.1 US-01 | "Sistem menghasilkan kode proyek acak minimal 10 karakter" | kode 24 hex sudah benar (NFR-16) |
+| §4.1 US-01 | "**Sistem menghasilkan tautan akses proyek**" | wajib ada **tautan**, bukan hanya kode |
+| §4.1 US-02 | "Sistem menerima kode proyek" + "mengakses proyek menggunakan kode atau **tautan**" | tautan harus membuka halaman yang benar |
+| §5 FR-01 | "Kode proyek acak. **Tautan akses proyek.**" | FR eksplisit |
+| §7.4 langkah 4 | "Ketua **membagikan tautan proyek** kepada anggota" | tombol bagikan adalah langkah alur utama |
+| §6.3 NFR-16 | kode ≥10 karakter acak | tautan memuat kode ini |
+| §6.3 NFR-12/20 | secret tidak boleh ke klien | tautan tidak boleh memuat kredensial |
+
+Kesimpulan: berbagi tautan **diwajibkan PRD**, bukan fitur tambahan. Scope
+guardrail §7.5 larangan "fitur tanpa FR" tidak berlaku di sini.
+
+### T7.2 Penyebab tombol tidak muncul — diagnosis
+
+Tombol tidak muncul karena **fitur permukaannya belum pernah dibuat**, bukan
+karena CSS atau kondisi render. Rincian hasil audit:
+
+| Kemungkinan penyebab | Temuan | Bukti |
+|---|---|---|
+| Fitur belum dibuat | **BENAR (penyebab utama)** | Tidak ada komponen tombol bagikan, tidak ada pemanggilan `navigator.clipboard` untuk tautan proyek, tidak ada yang membentuk URL absolut. `grep -rn "navigator.clipboard"` hanya menemukan **1** hasil: tombol salin **teks ekspor** di `result-client.tsx` (FR-14), bukan tautan proyek. |
+| Kondisi render salah | Bukan penyebab — tidak ada elemen yang dirender lalu disembunyikan | `grep -rn "window.location.origin\|location.href"` = **0 hasil**: tidak ada kode yang pernah menyusun URL |
+| Masalah CSS | Bukan penyebab — tombolnya tidak ada di DOM | — |
+| Fungsi belum terhubung | **Sebagian benar** | `POST /api/projects` **sudah** mengembalikan `link: /p/<code>/members`, tetapi `link` hanya dipakai sebagai `href` tombol "Kelola anggota" (`app/page.tsx:747`). Tautan itu tidak pernah **ditampilkan** dan tidak pernah **disalin**. |
+
+Penyebab konkretnya: nilai `link` diproduksi server, dipakai sebagai navigasi,
+lalu berhenti di situ. Pembaca tidak pernah melihat URL-nya, dan pada layar
+kecil satu-satunya cara memindahkan tautan adalah mengetik ulang 24 karakter hex.
+
+Cacat kedua yang ditemukan saat verifikasi browser: halaman `result` punya tiga
+`return` awal (memuat / error / kosong) yang merender `WorkspaceShell` **tanpa**
+slot `actions`, sehingga kontrol apa pun di header hilang pada proyek kosong —
+padahal justru di situ ketua masih perlu mengundang anggota.
+
+### T7.3 Berkas yang diperiksa
+
+- PRD: `prd.md` §3.2, §4.1 (US-01, US-02), §5 (FR-01), §6.3 (NFR-12/13/14/16/17/20), §7.4, §7.5, Lampiran A.
+- Route: `app/page.tsx`, `app/p/[code]/{members,tasks,result}/page.tsx`, `app/p/[code]/members/[id]/page.tsx`.
+- Komponen: `members-client.tsx`, `tasks-client.tsx`, `result-client.tsx`, `member-profile-client.tsx`, `components/ui/{workspace-shell,radial-sidebar,site-nav,primitives}.tsx`.
+- API: `app/api/projects/route.ts`, `app/api/projects/[code]/{members,tasks,events}/route.ts`.
+- Validasi: `lib/validation/index.ts` (`projectCodeSchema = /^[0-9a-f]{24}$/`).
+- Konvensi tooling: `tools/qa/shoot.mjs`, `test/ui/radial-sidebar.test.ts`, `vitest.config.ts`.
+
+### T7.4 Perbaikan
+
+Ditambah:
+
+| Berkas | Isi |
+|---|---|
+| `lib/share/project-link.ts` | Kontrak tautan murni (tanpa React/`window`): `projectPath`, `resolveProjectShare`, `absoluteProjectUrl`, `isShareLinkFor`, `shareErrorMessage`. Menolak kode tidak valid alih-alih membuat URL yang 404. |
+| `lib/share/use-copy-project-link.ts` | Hook status `idle → copying → copied/failed`, umpan balik 2 s, dan penanganan kegagalan clipboard. |
+| `components/ui/share-project-link.tsx` | Tombol `Bagikan tautan` (varian `button` untuk header, varian `panel` untuk panel sukses). |
+
+Disambungkan ke lima permukaan:
+
+| Permukaan | Bentuk | Alasan |
+|---|---|---|
+| `app/page.tsx` — panel sukses buat proyek | `panel` (URL sebagai field terpilih + tombol) | US-01: tautan dihasilkan **bersamaan** dengan kode |
+| `.../members/members-client.tsx` | `button` di `actions` | halaman tujuan tautan |
+| `.../tasks/tasks-client.tsx` | `button` di `actions` | ketua sudah di dalam workspace |
+| `.../result/result-client.tsx` | `button` di `actions` **termasuk 3 early-return** | memperbaiki cacat T7.2 kedua |
+| `.../members/[id]/member-profile-client.tsx` | `button` di `actions` | anggota yang masuk lewat tautan sering perlu meneruskannya |
+
+Keputusan desain (mengikuti pola yang sudah ada, bukan inventaris kosmetik baru):
+memakai primitif `Button` yang sama dengan tombol Undo di halaman matriks;
+umpan balik **inline** (`role="status"`, `aria-live="polite"`) seperti tombol
+salin teks ekspor FR-14, bukan toast baru; label berganti `Bagikan tautan →
+Menyalin… → Tautan disalin` lalu kembali; URL dibangun lewat
+`useSyncExternalStore` (bukan `setState` di dalam `useEffect`) karena repo ini
+punya aturan lint terhadap pola itu dan pernah gagal build karena kelas bug
+serupa (`Math.random()` saat render).
+
+### T7.5 Perilaku tombol setelah perbaikan
+
+| Persyaratan tugas | Status | Bukti |
+|---|---|---|
+| Memakai kode proyek aktual | **Ya** | `absoluteProjectUrl('http://localhost:3000', '71dd…')` → `http://localhost:3000/p/71dd…/members` (dibaca kembali dari clipboard) |
+| Mengarah ke halaman yang benar | **Ya** | `GET /p/<code>/members` → **HTTP 200**, `<h1>` = "Anggota kelompok" |
+| Dapat menyalin tautan | **Ya** | `navigator.clipboard.readText()` = URL absolut yang benar |
+| Umpan balik setelah menyalin | **Ya** | teks "Tautan proyek disalin. Bagikan ke anggota kelompok." + label berubah |
+| Kegagalan clipboard ditangani | **Ya** | dengan `writeText` dipaksa reject: muncul "Browser menolak akses clipboard. Salin tautan di bawah secara manual…", label **tidak** berubah jadi "Tautan disalin", dan field URL tetap ada sebagai jalur manual |
+| Tidak membocorkan secret | **Ya** | URL = origin + `/p/<code>/members`, tanpa query/hash; komponen tidak membaca `process.env`/`SUPABASE_SECRET_KEY` (diuji) |
+| Akses mengikuti aturan keamanan | **Ya** | tautan hanya memuat kode proyek — model akses PRD (T-6.01: tidak ada auth, kode = kredensial; tidak ada anon key yang dipakai) |
+| Tampilan responsif | **Ya** | 320px `scrollWidth = 320` (tanpa overflow horizontal); pada panel 421px URL terpotong sehingga kode ditampilkan eksplisit di baris "kode …" agar tetap terbaca |
+
+Catatan jujur soal tampilan: pada panel sempit URL lengkap **tidak** muat dalam
+satu baris. Yang dijamin adalah (a) kode proyek selalu terbaca utuh, (b) URL
+lengkap ada di clipboard setelah tombol ditekan. Ini dicatat, bukan diklaim
+sempurna.
+
+### T7.6 Hasil test
+
+| Perintah (yang benar-benar ada di `package.json`) | Hasil |
+|---|---|
+| `npm run typecheck` (`npx tsc --noEmit`) | exit 0 |
+| `npm run lint` (`eslint`) | **0 error**, 31 warning (semua pre-existing) |
+| `npx vitest run test/ui/project-share-link.test.ts` | **21/21 lulus** |
+| `npx vitest run test/ui/share-button-placement.test.ts` | **11/11 lulus** |
+| `npm test` (seluruh suite) | **857 lulus / 21 skip** (sebelumnya 825/21; +32 test) |
+| `npx next build` | exit 0; `/` tetap **○ Static**; 16 route seperti sebelumnya |
+| `node tools/qa/probe-share-link.mjs` (Chromium nyata) | **17/17 cek lulus** |
+| pindai `.next/static` untuk `sb_secret_`/`service_role`/`SUPABASE_SECRET_KEY` | **0 berkas** |
+
+Test yang ditambahkan menguji *makna*, bukan string markup: `resolveProjectShare`
+menolak kode kosong/pendek/non-hex/traversal; `absoluteProjectUrl` menolak origin
+kosong dan menghasilkan URL tanpa `?`/`#`/token; `isShareLinkFor` menolak proyek
+lain yang hanya berbagi prefiks; `share-button-placement.test.ts` memastikan
+setiap halaman **me-render** `<ShareProjectLink>` di slot `actions` (import
+tanpa pemakaian akan gagal), bahwa route `/p/[code]/{members,tasks,result}`
+benar-benar ada di disk, serta bahwa route tautan di API dan di UI identik.
+
+Bukti browser ada di `.qa/t-6.07/`: `desktop-members.png`, `desktop-copied.png`,
+`phone-320-members.png`, `home-success-panel.png`, `phone-320-panel.png`.
+
+### T7.7 Data uji yang dibuat sesi ini
+
+Probe browser membuat 10 proyek uji (0 anggota, 0 tugas) untuk mendapatkan kode
+nyata; tidak ada kode yang dikarang. Kesepuluhnya **dihapus** setelah verifikasi,
+dengan pengecekan ulang "masih 0 anggota & 0 tugas" tepat sebelum `DELETE`.
+`members` (140), `member_skills` (128), `tasks` (78) **tidak berubah**. Tidak ada
+perubahan skema, formula, atau aturan R1–R5.
+
+### T7.8 Status FR-01 setelah T-6.07
+
+| Item FR-01 | Sebelum | Sesudah |
+|---|---|---|
+| Nama proyek | VERIFIED | VERIFIED |
+| Tenggat proyek | VERIFIED | VERIFIED |
+| Kode proyek acak ≥10 | VERIFIED | VERIFIED |
+| **Tautan akses proyek** | **TIDAK TERSEDIA** (hanya `href` internal) | **VERIFIED** — tampil, dapat disalin, ada umpan balik, kegagalan ditangani, teruji di browser |
+
+Risiko sisa: NFR-17 (rate limiting penebakan kode) masih belum ada — sudah
+dicatat sebagai R1 di T-6.01 dan tidak berubah oleh tugas ini.
+
+---
+
+## T-6.08 — Callback penyimpanan profil anggota (FR-03)
+
+Tanggal sesi: 2026-12-01. Cakupan: FR-03 (Member Profile), PRD §3.2 (kebutuhan
+anggota), §4.3 US-04 (mengisi profil), US-05 (skill/minat), §7.4 langkah 5–6
+("Anggota mengisi profil skill, minat, dan ketersediaan" → "Ketua memastikan
+anggota sudah lengkap").
+
+### T8.1 Penyebab callback navigasi tidak terjadi
+
+**Penyebab: navigasi setelah simpan tidak pernah ditulis.** Fitur simpan sendiri
+sudah lengkap — form, validasi, PUT, banner, pembaruan state — lalu berhenti.
+
+Bukti langsung:
+
+| Pemeriksaan | Hasil |
+|---|---|
+| `grep -n "useRouter\|router\.\|redirect\|window.location" app/p/[code]/members/[id]/member-profile-client.tsx` | **0 hasil** |
+| `grep -rn "router\.\|useRouter\|redirect(" --include=*.tsx app` | **0 hasil** — tidak ada satu pun navigasi programatik di seluruh `app/` |
+| `handleSubmit` | validasi Zod → `PUT` → `setSuccessMessage` → perbarui state → `return` |
+| Route tujuan | `app/p/[code]/members/page.tsx` **ada** (bukan route karangan) |
+
+Jadi ini **bukan** bug CSS, **bukan** bug render, dan **bukan** API yang tidak
+merespons: pengguna melihat banner hijau "Profil anggota berhasil diperbarui."
+lalu tetap berada di halaman yang sama tanpa jalan keluar selain tautan header.
+
+Dua cacat lain yang ditemukan saat audit alur submit:
+
+1. **Tidak ada penjaga in-flight.** `disabled={submitting}` hanya berlaku pada
+   render berikutnya. Menekan Enter saat request pertama masih berjalan, atau
+   klik ganda sebelum React sempat re-render, menjalankan `handleSubmit` dua kali
+   → dua `PUT`. Diverifikasi di browser: tanpa perbaikan, penghitung request
+   naik di atas 1.
+2. **Keberhasilan tidak pernah diverifikasi.** `res.ok` dianggap bukti. Respons
+   200 yang isinya tidak memuat skill yang dikirim tetap akan dilaporkan
+   "berhasil". Ini melanggar aturan tugas: *jangan menganggap penyimpanan
+   berhasil hanya karena tombol ditekan*.
+
+Hasil audit mekanisme simpan (langkah 6 tugas): **hanya ada satu** permukaan
+simpan profil. `member-profile-client.tsx` adalah satu-satunya berkas di `app/`
+yang mengirim `PUT` ke endpoint anggota. `members-client.tsx` hanya `POST`
+(menambah anggota) dan tidak menyimpan profil. Tidak ada form skill terpisah —
+skill adalah bagian dari form yang sama. Ini dikunci oleh test
+(`satu mekanisme simpan, dipakai untuk semua jalur profil`).
+
+### T8.2 Alur SEBELUM perbaikan
+
+```
+Pengguna isi nama + kapasitas + skill
+        │
+        ▼
+[Simpan profil] ──► handleSubmit
+        │
+        ├─ validasi Zod gagal ──► setSubmitError, return   (tetap di halaman ✔)
+        │
+        └─ PUT /api/projects/[code]/members/[id]
+                 │
+                 ├─ !res.ok ──► setSubmitError, return     (tetap di halaman ✔)
+                 │
+                 └─ 200 ──► setSuccessMessage("berhasil diperbarui")
+                            perbarui state dari json
+                            setSubmitting(false)
+                            return
+                              ╳  ← TIDAK ADA NAVIGASI
+                                  pengguna tertahan di halaman profil
+```
+
+Data tersimpan di database, tetapi pengguna tidak pernah kembali ke daftar dan
+tidak punya cara memastikan datanya ada — kecuali menekan tautan header secara
+manual.
+
+### T8.3 Alur SESUDAH perbaikan
+
+```
+Pengguna isi nama + kapasitas + skill
+        │
+        ▼
+[Simpan profil] ──► handleSubmit
+        │
+        ├─ submittingRef.current? ──► return   (submit berulang diabaikan)
+        │
+        ├─ validateProfile() gagal ──► setSubmitError, return
+        │
+        └─ submittingRef = true; tombol jadi "Menyimpan…" + disabled + aria-busy
+                 │
+                 └─ PUT /api/projects/[code]/members/[id]
+                          │
+                          ├─ !res.ok ──► setSubmitError
+                          │              TIDAK navigasi, input utuh, tombol aktif lagi
+                          │
+                          ├─ responseMatchesPayload() == false ──► setSubmitError
+                          │              "Server tidak mengonfirmasi data yang tersimpan…"
+                          │              TIDAK navigasi (200 palsu ditolak)
+                          │
+                          └─ cocok ──► state diisi dari respons server
+                                       banner "Profil anggota berhasil disimpan.
+                                                Kembali ke daftar anggota…"
+                                       tunggu SAVE_SUCCESS_DWELL_MS (900 ms)
+                                            │
+                                            └─ router.refresh()   ← segarkan data server
+                                               router.push(`/p/${code}/members`)
+                                                        │
+                                                        ▼
+                                             Daftar Anggota (Profil Anggota)
+                                             tabel menampilkan skill + level terbaru
+```
+
+Keputusan teknis dan alasannya:
+
+| Keputusan | Alasan |
+|---|---|
+| `router.push` (bukan `replace`) | "kembali ke daftar" adalah langkah maju di workspace; tombol Back browser harus kembali ke profil yang baru diedit |
+| `router.refresh()` sebelum `push` | halaman daftar adalah `◐ Partial Prerender`; refresh memastikan render server tidak menyajikan cache lama |
+| Dwell 900 ms (bukan 0) | umpan balik harus **terbaca**; tugas mensyaratkan "tampilkan feedback berhasil". 900 ms sebanding dengan konfirmasi lain di repo (1800 ms salin teks, 2000 ms bagikan tautan) |
+| `submittingRef` (ref, bukan state) | ref diperiksa/di-set **sinkron**, sehingga dua event submit tidak bisa lolos; state hanya berubah setelah render berikutnya |
+| `responseMatchesPayload` | membandingkan nama, kapasitas, catatan, dan daftar skill **berurutan** antara yang dikirim dan yang dikembalikan server |
+| Daftar refetch saat `visibilitychange`/`pageshow` | menjamin "data terbaru" tanpa bergantung pada timing cache router; juga menangani navigasi Back dan restore bfcache |
+
+### T8.4 Perubahan pada daftar anggota (bagian "data terbaru")
+
+Endpoint `GET /api/projects/[code]/members` sebelumnya hanya memilih `id, name`.
+Artinya skill yang baru disimpan **tidak mungkin** terlihat di daftar — klaim
+"data terbaru terlihat" tidak akan terverifikasi. Perubahannya **aditif**:
+
+- `select('id, name, capacity, note')` — `id` dan `name` tidak berubah makna;
+- satu query `member_skills` untuk **semua** anggota (`.in('member_id', …)`),
+  bukan satu query per anggota — daftar anggota tidak dibatasi jumlahnya, jadi
+  query per baris akan menjadi N+1;
+- skill dikelompokkan per `member_id`, dengan `order('created_at')` agar urutan
+  sama dengan register bernomor di form;
+- jika **hanya** query skill yang gagal, daftar anggota tetap dikembalikan tanpa
+  `skills` (degraded, bukan hilang) dan kegagalan dicatat ke log.
+
+UI daftar menampilkan kolom **Keterampilan** (chip nama + `kemampuan/minat`) dan
+kapasitas jam. Di bawah `sm` kolom disembunyikan dan chip yang sama dirender
+menumpuk di bawah nama, karena 320px tidak cukup untuk kolom ketiga — informasi
+tidak dihilangkan, hanya dipindahkan. Diverifikasi: `scrollWidth = 320` (tanpa
+overflow) dan chip terbaca di screenshot.
+
+**Tidak ada perubahan struktur database.** Migration tidak disentuh; `capacity`,
+`note`, dan `member_skills` sudah ada sejak migration 003–006.
+
+### T8.5 Berkas yang diubah
+
+| Berkas | Perubahan |
+|---|---|
+| `lib/profile/save-profile.ts` | **baru** — kontrak simpan murni: `normalizeSkills`, `normalizeProfile`, `buildProfilePayload`, `validateProfile`, `responseMatchesPayload`, `SAVE_SUCCESS_DWELL_MS`. Tanpa React/`window`/`fetch` |
+| `app/p/[code]/members/[id]/member-profile-client.tsx` | `useRouter`; `submittingRef`; navigasi setelah verifikasi + dwell; verifikasi echo respons; pemetaan skill ganda (yang dulu disalin dua kali) diganti helper; tombol `aria-busy` + spinner |
+| `app/p/[code]/members/members-client.tsx` | refetch saat tampil kembali (`visibilitychange`/`pageshow`), `cache: 'no-store'`, kolom Keterampilan + fallback mobile, `MemberRow` diperluas (aditif) |
+| `app/api/projects/[code]/members/route.ts` | `GET` mengembalikan `capacity`, `note`, `skills` (aditif, satu query untuk semua anggota) |
+| `test/ui/profile-save-callback.test.ts` | **baru** — 24 test kontrak simpan |
+| `test/ui/profile-save-navigation.test.ts` | **baru** — 23 test struktural untuk callback + penjaga |
+| `test/api/members.test.ts` | stub `member_skills`; ekspektasi diperbarui ke bentuk aditif; 3 test baru untuk skills |
+| `tools/qa/probe-profile-save.mjs` | **baru** — 25 cek browser |
+| `docs/STATUS.md` | bagian ini + baris FR-03 |
+
+Tidak ada perubahan pada: rumus skor, aturan R1–R5, migration, atau data produksi.
+
+### T8.6 Hasil test
+
+| Perintah (skrip yang benar-benar ada di `package.json`) | Hasil |
+|---|---|
+| `npm run typecheck` (`npx tsc --noEmit`) | exit 0 |
+| `npm run lint` (`eslint`) | **0 error**, 31 warning (semua pre-existing; tidak ada di berkas T-6.08) |
+| `npx vitest run test/ui/profile-save-callback.test.ts` | **24/24 lulus** |
+| `npx vitest run test/ui/profile-save-navigation.test.ts` | **23/23 lulus** |
+| `npx vitest run test/api/members.test.ts` | **18/18 lulus** |
+| `npm test` (seluruh suite) | **907 lulus / 21 skip** (baseline sebelum tugas: 857/21 → **+50 test**) |
+| `npx next build` | exit 0; 16 route, tidak berubah; `/` tetap **○ Static** |
+| `node tools/qa/probe-profile-save.mjs` (Chromium nyata) | **25/25 cek lulus** |
+| `node tools/qa/probe-share-link.mjs` (regresi T-6.07) | **17/17 cek lulus** |
+| pindai `.next/static` untuk `sb_secret_`/`service_role`/`SUPABASE_SECRET_KEY` | **0 berkas** |
+
+Test menguji **makna**, bukan teks markup. Karena Vitest di repo ini berjalan di
+environment `node` (tanpa jsdom), pembagiannya disengaja:
+
+- **logika murni** (`profile-save-callback.test.ts`): payload yang benar-benar
+  ditulis; `note` kosong → `null`; urutan skill dipertahankan; validasi nama,
+  kapasitas, catatan, dan level 1–5; **`responseMatchesPayload` menolak** respons
+  200 yang kehilangan skill / mengganti nama / mengubah level / mengubah urutan /
+  mengubah kapasitas / body kosong, dan **menerima** kasus sah "semua skill
+  dihapus".
+- **struktural** (`profile-save-navigation.test.ts`): `router.push` ke route nyata
+  yang ada di disk; `refresh()` sebelum `push`; push berada **setelah** verifikasi
+  echo; `router.push` muncul **tepat satu kali** (jalur gagal tidak pernah
+  bernavigasi); penjaga ref dipasang **sebelum** `PUT`; input tidak di-reset dari
+  respons yang tidak cocok; timer dibersihkan saat unmount; hanya ada **satu**
+  permukaan simpan profil di seluruh `app/`.
+- **API** (`members.test.ts`): skill dikelompokkan per anggota dan tidak bocor
+  antar anggota; anggota tanpa skill mendapat `[]`; kegagalan query skill tidak
+  mengosongkan daftar (FR-02 tetap jalan).
+- **browser** (`probe-profile-save.mjs`): lihat T8.7.
+
+**Bukti bahwa test benar-benar menjaga bug:** tiga mutasi sengaja dimasukkan lalu
+dikembalikan:
+
+| Mutasi | Test yang gagal |
+|---|---|
+| navigasi dihapus (bug asli dikembalikan) | **4 test gagal** |
+| penjaga `submittingRef` dihapus | **2 test gagal** |
+| verifikasi `responseMatchesPayload` dimatikan | **3 test gagal** |
+| `cache: 'no-store'` dihapus | **1 test gagal** |
+| semua dikembalikan | **23/23 lulus** |
+
+Tanpa langkah ini, test yang lulus tidak membuktikan apa pun.
+
+### T8.7 Bukti navigasi dan pembaruan data (browser nyata)
+
+`node tools/qa/probe-profile-save.mjs` — 25/25 lulus, dijalankan dua kali
+(sebelum dan sesudah perubahan responsif) dengan hasil sama. Ringkasan bukti:
+
+| Persyaratan tugas | Bukti terukur |
+|---|---|
+| Save berhasil lalu kembali ke Profil Anggota | `page.url()` = `/p/d52d96…/members` — URL berubah sendiri setelah simpan |
+| Feedback berhasil tampil | `[role=status]` berisi "Profil anggota berhasil disimpan." teramati pada jendela 300–1200 ms (dwell 900 ms) |
+| Data skill terbaru terlihat setelah kembali | baris daftar berisi `Frontend T608 5/4` dan `Dokumentasi T608 2/5`, urutan sama |
+| Data benar-benar tersimpan (bukan hanya di layar) | `GET /members` setelah kembali mengembalikan skill yang sama dari database |
+| Mengubah skill | skill #1 diubah → daftar menampilkan `Frontend Lanjutan T608 5/2` |
+| Memperbarui info profil | kapasitas 7 + catatan tersimpan, dan **skill tidak hilang** |
+| Save gagal → TIDAK navigasi | `PUT` dipaksa 500: URL tetap di halaman profil setelah 2000 ms; input bertahan; tombol aktif kembali |
+| Save gagal → bisa coba lagi | percobaan ke-2 berhasil dan bernavigasi; tepat 2 request |
+| Loading state | tombol membaca "Menyimpan…" selama request dan `disabled` |
+| Submit berulang | klik kedua saat request berjalan → **tepat 1 `PUT`** |
+| 200 yang tidak cocok tidak dianggap berhasil | respons 200 dengan `skills: []` → tidak navigasi + pesan "Server tidak mengonfirmasi data yang tersimpan…" |
+
+Screenshot: `.qa/t-6.08/roster-after-save.png` (daftar dengan skill terbaru),
+`profile-saved-feedback.png`, `phone-320-roster.png`, `phone-320-profile.png`.
+
+### T8.8 Catatan jujur / batasan
+
+- **Dwell 900 ms adalah pilihan produk, bukan angka yang diminta PRD.** PRD hanya
+  mensyaratkan ada umpan balik; durasinya diselaraskan dengan konfirmasi lain di
+  repo. Jika produk ingin pengguna langsung dipindahkan tanpa jeda, ubah satu
+  konstanta di `lib/profile/save-profile.ts`.
+- **Endpoint daftar berubah bentuk (aditif).** `skills`, `capacity`, `note` kini
+  ikut dikirim. Semua pemanggil lama (`members-client.tsx`, probe T-6.07) tetap
+  bekerja karena `id`/`name` tidak berubah; field baru bersifat opsional di
+  `MemberRow`. Ini dicatat karena bukan perubahan yang sepenuhnya tanpa jejak.
+- **`capacity`/`note` belum dipakai untuk keputusan apa pun di daftar** — hanya
+  ditampilkan. Rumus skor tidak menyentuhnya.
+- Verifikasi browser berjalan terhadap **dev server lokal + Supabase** memakai
+  kode proyek yang dibuat lewat API publik; tidak ada kode yang dikarang.
+
+### T8.9 Status FR-03 setelah T-6.08
+
+| Item FR-03 | Sebelum | Sesudah |
+|---|---|---|
+| Nickname | VERIFIED | VERIFIED |
+| Skills (simpan/ubah) | tersimpan, **tanpa callback** | **VERIFIED** — tersimpan, terverifikasi, kembali ke daftar, terlihat di daftar |
+| Skill level 1–5 | VERIFIED | VERIFIED (validasi diuji, termasuk penolakan 0 dan 6) |
+| Interest level 1–5 | VERIFIED | VERIFIED |
+| Available hours per week | VERIFIED | VERIFIED (tersimpan & tampil di daftar) |
+| Optional note | VERIFIED | VERIFIED |
+| **Alur simpan → kembali ke daftar** | **TIDAK ADA** | **VERIFIED** — 25 cek browser |
+
+Risiko sisa: NFR-17 (rate limiting) tetap belum ada (R1 di T-6.01, tidak berubah
+oleh tugas ini).
+
+---
+
+## T-6.09 — Template tugas yang menyesuaikan konteks proyek (FR-04, FR-06, PRD §5.1, §5.2, §8, §8.9, §9, §10, §12)
+
+Tanggal sesi: 2026-12-01. Cakupan: pembentukan daftar tugas dari judul,
+deskripsi, dan teknologi proyek, menggantikan katalog statis T01–T11 sebagai
+jalur bawaan.
+
+### T9.1 Kondisi implementasi awal (hasil audit)
+
+| Bagian yang diaudit | Temuan |
+|---|---|
+| Form pembuatan proyek | Hanya `{title, deadline}`. `description` **ada di tabel** tetapi tidak pernah dikirim formulir, jadi selalu `NULL`. Tidak ada field teknologi di mana pun. |
+| Template tugas yang tersedia | `lib/constants/task-templates.ts` — **katalog tetap 11 tugas** (T01–T11) yang ditulis untuk satu tugas mata kuliah AI ("Identifikasi Masalah dan Domain", "Pemilihan Pendekatan AI", "Dataset"). Sama untuk semua proyek. |
+| Endpoint template | `POST /api/projects/[code]/tasks` `{action:'load_templates'}` mengembalikan 11 baris itu **tanpa membaca proyek sama sekali** (bahkan tidak melakukan lookup sebelum menjawab). |
+| Modul analisis tugas AI | `lib/ai/analyze-task.ts` (FR-06) **ada**, tetapi menyelesaikan masalah berbeda: ia menerima tugas yang **sudah ditulis** dan mengembalikan `required_skills`/`effort`. Ia tidak dapat membuat baris tugas. **Bukan duplikat.** |
+| Schema Zod | `taskSchema` (title, description, effort, estimated_hours, required_skills, due_date, locked, source), `TaskAnalysisResponseSchema` (1–4 skill, effort 1–5). `projectSchema` hanya `title`+`deadline`. |
+| Model `Task` aktual | `tasks`: `id, project_id, title, description, difficulty, estimated_hours, required_skills, embedding, created_at` + 007: `source` (CHECK `template\|manual`), `due_date`, `locked`, `effort`. **Tidak ada** kolom `order`/`group`/`phase`. Urutan = `created_at asc`. |
+| Assignment engine | `globalAssign(tasks, members, existingAssignments, options)`; R1–R5 di `lib/scoring/rules.ts`; skor `0.40K + 0.30S + 0.20C + 0.10M` di `lib/scoring/score.ts`. |
+| Fallback mode | Ada untuk rekomendasi (`isFallback`, K dibuang). **Tidak ada** jalur fallback untuk template tugas, karena kemampuan ini belum ada. |
+| `AiRun` & batas panggilan | `AiRun.track()` menolak panggilan ke-4 (`MAX_GEMINI_CALLS_PER_PROCESS = 3`); `recordAiRun()` menulis `ai_runs` (`project_id, prompt_tokens, completion_tokens, model, status`). Tidak ada kolom `mode`. |
+
+**Kesimpulan audit:** pembuatan template dari konteks proyek adalah kemampuan
+yang **benar-benar belum ada**, bukan duplikasi. Tidak ada bagian repo yang
+mengubah judul/deskripsi/teknologi proyek menjadi baris tugas.
+
+Field yang **TIDAK DITEMUKAN** di repo/PRD dan karenanya tidak dipakai:
+`projects.technologies` (tidak ada di PRD §5.1/§12), kategori/jenis proyek,
+`tasks.order`/`group`.
+
+### T9.2 Arsitektur generasi template
+
+```
+POST /api/projects/[code]/tasks  {action:'generate_templates'}
+        │
+        ├─ loadGenerationContext(code)        lib/db/project.ts (isMissingColumn)
+        │     projects: title, description, technologies
+        │     → 42703/PGRST204 ⇒ ulangi tanpa `technologies` (deploy tanpa migrasi 009)
+        │
+        ├─ hasSufficientContext()             lib/ai/task-template-schema.ts  (MURNI)
+        │     konteks terlalu tipis ⇒ fallback 'insufficient-context', 0 panggilan AI
+        │
+        ├─ buildTemplatePrompt(context)       MURNI — konteks difence sebagai DATA
+        │
+        ├─ AiRun.track('analysis', …)         batas 3 panggilan per proses
+        │     groqChat() → satu panggilan
+        │
+        ├─ parseProviderJson()                JSON.parse adalah gerbang; tanpa heuristik perbaikan
+        ├─ toGenerationOutcome()              Zod + dedup + peringatan teknologi
+        └─ recordAiRun()                      status 'success' | 'fallback'
+```
+
+Pemisahan modul disengaja:
+
+| Berkas | Isi | Bisa diuji tanpa jaringan/DB |
+|---|---|---|
+| `lib/ai/task-template-schema.ts` | Konstanta, `ProjectContext`, `GeneratedTask`, schema Zod, deteksi duplikat, heuristik konteks, prompt, `toGenerationOutcome` | **Ya** (murni) |
+| `lib/ai/generate-task-templates.ts` | Satu panggilan Groq, `AiRun`, `recordAiRun`, pemetaan kegagalan → fallback | Tidak (jaringan/env) |
+| `app/api/projects/[code]/tasks/route.ts` | Aksi `generate_templates`, pesan fallback, degradasi kolom | Diuji dengan Supabase di-stub |
+| `app/p/[code]/tasks/task-proposal.ts` | Aturan review: validasi baris, payload konfirmasi, toggle skill | **Ya** (murni) |
+
+**Provider — deviasi yang dicatat.** Tugas menulis "Gemini tetap menjadi
+provider". Repo sudah memigrasikan **seluruh** pemanggilan teks ke Groq pada
+T-6.02 (`analyze-task.ts`, `explain.ts`); Gemini hanya tersisa untuk embedding
+768 dimensi yang menjadi lebar kolom `embedding_cache`. Modul ini mengikuti repo
+agar ada satu jalur teks, satu kunci, dan satu guard anggaran. **Ini deviasi
+disengaja dari kalimat tugas, disetujui pemilik produk, dan dicatat di sini agar
+tidak terbaca sebagai kepatuhan.**
+
+**Batas panggilan.** Satu generasi = **tepat satu** panggilan provider. Guard
+`AiRun` yang sama tetap dipakai, sehingga batas 3 panggilan per proses ditegakkan
+oleh kode yang sama dengan jalur AI lain (diuji: `fetch` dipanggil 1×).
+
+**Teknologi proyek — keputusan produk.** `projects.technologies text[]`
+(migrasi `009_project_technologies.sql`) **tidak ada di PRD**. Kolom ini
+ditambahkan atas keputusan pemilik produk saat T-6.09, bukan sebagai turunan PRD.
+Sifatnya: nullable, `NULL` berarti "tidak disebutkan" — **bukan** "tidak punya
+teknologi". Array kosong dinormalkan ke `NULL`.
+
+**Status penerapan (dikoreksi oleh audit T-6.10).** Migrasi 009 **sudah ada** di
+instance produksi (`bkkucygiubmthozdarta`): kolom `technologies` ada, bertipe
+array, dan terbaca. **Apakah 009 memang dijalankan, siapa yang menjalankannya,
+dan atas otorisasi apa — BELUM TERVERIFIKASI.** Bukti yang tersedia dan yang
+tidak tersedia dijelaskan di §T10; yang dapat dipastikan hanyalah keadaan akhir
+skema, bukan riwayat penerapannya.
+
+Fakta terverifikasi (read-only, T-6.10): kolom ada dan bertipe array; seluruh 73
+proyek lama tetap `NULL` (tanpa backfill); hitungan baris tidak berubah; tidak
+ada objek lain yang berubah — `projects` tetap 7 kolom.
+
+**Penerapan ini menyimpang dari larangan tugas T-6.09** ("jangan mengubah
+database produksi"). Penyimpangan itu **tidak** diberi justifikasi persetujuan di
+sini, karena bukti persetujuan eksplisit tidak tersedia dalam catatan ini.
+
+Migrasi 008 (lockdown RLS) **tidak diterapkan** sepanjang yang dapat diamati, dan
+statusnya BLOCKED (lihat §T10.2): RLS tidak dapat diverifikasi dari mesin ini.
+
+### T9.3 Contoh hasil untuk beberapa konteks proyek
+
+Dijalankan live terhadap provider nyata (bukan karangan):
+
+**A. Sistem Informasi Akademik** — `technologies: ['Laravel','MySQL']`
+→ `Mendesain UI halaman KRS` · `Membuat komponen filter jadwal per hari` ·
+`Menyusun modul input nilai mahasiswa` · `Membuat komponen kalkulasi IPK` ·
+`…` (6 usulan).
+
+**B. Aplikasi E-Commerce Batik** — `technologies: ['Next.js','PostgreSQL','Midtrans']`
+→ `Mendesain wireframe halaman katalog batik` · `Mengimplementasikan halaman
+katalog batik dengan filter motif dan harga` · `Membuat halaman detail produk
+batik…` · `Membuat halaman keranjang belanja…` · `Membuat halaman checkout
+sederhana…` · `Melakukan pengujian end-to-end pada alur belanja` (6 usulan).
+
+**C. Website Company Profile CV Batik Sari** — `technologies: ['HTML','CSS']`,
+deskripsi menyatakan *"hanya halaman statis, tanpa login dan tanpa basis data"*
+→ `Membuat wireframe halaman utama` · `Mendesain layout halaman produk` ·
+`Menulis konten teks profil perusahaan` · `Membuat gambar banner responsif` ·
+`Menyusun struktur HTML/CSS halaman` · `Mengimplementasikan navigasi menu` ·
+`Melakukan pengujian responsivitas di berbagai perangkat` (7 usulan).
+
+**Bukti bahwa template tidak statis:** ketiga daftar berbeda satu sama lain dan
+tidak satu pun memuat judul T01–T11. Proyek C **tidak** mendapat tugas database,
+backend, atau autentikasi — meski model bebas mengusulkannya. Prompt memuat
+konteks proyek yang sebenarnya (`test/ai/task-template-schema.test.ts` menegaskan
+dua konteks menghasilkan prompt berbeda dan tidak memuat judul katalog lama).
+
+### T9.4 Validasi output
+
+Semua aturan ada di satu tempat (`validateGeneratedTasks`), dijalankan di server
+sebelum apa pun dikembalikan. **Tidak ada output AI yang disimpan tanpa lolos
+validasi**: route generasi tidak pernah menulis ke `tasks` sama sekali — usulan
+hanya menjadi draft, dan penyimpanan tetap melalui `taskSchema` yang sudah ada.
+
+| Aturan | Penegakan | Ditolak? |
+|---|---|---|
+| Judul & deskripsi wajib, judul ≤ 120, deskripsi ≤ 500 | Zod | ya |
+| Skill 1–4, **hanya** dari `SKILL_TAXONOMY` | `z.enum` | ya |
+| `effort` bilangan bulat 1–5 | Zod | ya |
+| `estimated_hours` bilangan bulat 1–80 | Zod | ya |
+| Jumlah tugas 2–12 | Zod | ya |
+| Duplikat judul persis (normalisasi huruf/ spasi/tanda baca) | `titleKey` | digabung |
+| Duplikat judul mirip (Jaccard ≥ 0,7) | `titleSimilarity` | digabung |
+| Sisa < 2 tugas unik setelah dedup | `MIN_ACCEPTABLE_TASKS` | ya, seluruh batch |
+| Skill ganda dalam satu tugas | dedup | digabung |
+| Teknologi di luar daftar yang dipilih | `undeclaredTechnologies` | **peringatan**, bukan penolakan |
+
+Alasan duplikat **digabung, bukan menolak seluruh batch**: membuang sembilan
+usulan yang baik karena yang kesepuluh mengulang akan merugikan pengguna. Namun
+bila setelah dedup tersisa kurang dari dua tugas, batch ditolak — satu tugas
+bukan sebuah template.
+
+### T9.5 Perilaku fallback
+
+| Pemicu | `reason` | Yang dikembalikan | Panggilan AI | `ai_runs.status` |
+|---|---|---|---|---|
+| Konteks terlalu tipis (`"dd"`, judul 1 kata tanpa deskripsi/teknologi) | `insufficient-context` | pesan "tambahkan deskripsi/teknologi" + jalur manual | **0** | tidak ada baris |
+| Provider 401/429/5xx/timeout/jaringan putus | `provider-unavailable` | pesan "AI sedang tidak dapat dihubungi" + jalur manual | 1 (gagal) | `fallback` |
+| Balasan bukan JSON | `provider-unavailable` | idem | 1 | `fallback` |
+| JSON valid tetapi gagal skema/dedup | `invalid-output` | pesan "usulan dibuang seluruhnya" + jalur manual | 1 | `fallback` |
+
+Sifat fallback:
+
+- **Tidak ada tugas yang dikarang.** `tasks` selalu `[]`. Katalog T01–T11
+  sengaja **tidak** dipakai sebagai "fallback kontekstual": katalog itu ditulis
+  untuk satu proyek mata kuliah AI, dan memasangnya untuk proyek e-commerce atau
+  company profile adalah klaim palsu.
+- **Tidak diklaim sebagai hasil AI.** Pesan menyebut sebabnya dan mengarahkan ke
+  jalur manual; tidak ada frasa "AI membuat/menghasilkan".
+- **Jalur manual tetap terbuka** dari dalam panel fallback (tombol "Tambah tugas
+  manual" menambahkan baris ke daftar usulan).
+- Diverifikasi live terhadap **401 nyata** dari provider:
+  `{outcome:{mode:'fallback',reason:'provider-unavailable',tasks:[]}, aiRun:{written:false,status:'fallback'}}`.
+  `AiRun` yang gagal ditulis **tidak** menggagalkan permintaan (NFR-07).
+
+### T9.6 UX (review sebelum simpan)
+
+- Tombol utama kini **"Buat usulan dari konteks proyek"**; katalog T01–T11 tetap
+  tersedia sebagai tombol sekunder.
+- Indikator proses tampil selama generasi (`data-testid="generation-progress"`).
+- Daftar usulan (`data-testid="proposal-review"`) menampilkan peringkat
+  "N siap · M perlu diperbaiki · belum disimpan".
+- Per baris: judul & deskripsi **dapat diedit**, seluruh 10 tag taksonomi dapat
+  di-toggle (maksimal 4), `effort` dan estimasi jam dapat diubah, tombol
+  **Simpan** (konfirmasi eksplisit) dan **Hapus usulan**.
+- **Tambah tugas** menambahkan baris manual ke daftar yang sama; **Buang semua
+  usulan** mengosongkannya.
+- **Tidak ada yang tersimpan sebelum dikonfirmasi**: setiap baris butuh klik
+  Simpan sendiri, dan `taskSchema` memvalidasi ulang di server.
+
+### T9.7 Hasil test
+
+| Berkas | Tes | Cakupan |
+|---|---|---|
+| `test/ai/task-template-schema.test.ts` | 36 | Konteks berbeda → prompt berbeda; tidak ada judul katalog di prompt; aturan "jangan anggap backend/database"; skill di luar taksonomi ditolak; effort/jam di luar batas ditolak; batch terlalu sedikit/terlalu banyak ditolak; duplikat persis & mirip digabung; dedup menyisakan <2 → batch ditolak; teknik tiga-status (`NULL` ≠ "tidak ada"); peringatan teknologi tak dipilih; tidak salah lapor "Java" untuk "JavaScript"; konteks disuntik tetap inert sebagai data |
+| `test/ui/task-proposal.test.ts` | 27 | Judul/deskripsi dapat diedit; tambah & hapus baris; toggle skill dengan batas 4; validasi jam; duplikat dalam daftar review diblokir; payload konfirmasi hanya memakai field `taskSchema` |
+| `test/api/task-templates-generate.test.ts` | 22 | Jalur AI mengembalikan usulan tanpa `id`; prompt membawa konteks nyata; **tepat 1 panggilan provider**; `AiRun` `success`; peringatan teknologi; proyek tanpa teknologi; output tidak valid **tidak** disimpan; duplikat ditangani; JSON rusak; 429/jaringan putus → fallback; konteks tipis tanpa panggilan; degradasi `42703`; `load_templates` & pembuatan manual tetap jalan |
+| `test/api/projects.test.ts` | +7 | `technologies` dinormalkan (trim, buang kosong, dedup tanpa peduli kapital); batas 12×40; tipe salah ditolak; deskripsi opsional; insert membawa konteks; field kosong tidak dikirim; pembuatan proyek tetap berhasil saat kolom belum ada |
+| `test/security/migration-009-technologies.test.ts` | 5 | Kolom `text[]` nullable; idempoten; proyek lama tetap `NULL`; round-trip array; **`42703` nyata** dari mesin Postgres (PGlite) |
+| `test/integration/generated-tasks-scoring.test.ts` | 7 | Tugas terkonfirmasi masuk `globalAssign`; skill usulan menentukan anggota karena **skor**, bukan pilihan AI; rumus `0.40/0.30/0.20/0.10` tidak berubah; tidak ada field penugasan di payload; R4 satu pemilik; R5 tugas terkunci bertahan |
+
+**Mutasi terverifikasi** (test benar-benar menangkap regresi): mematikan deteksi
+duplikat → 1 gagal; mencabut jalur fallback provider → 3 gagal; melonggarkan
+`z.enum(SKILL_TAXONOMY)` → 1 gagal.
+
+**Gerbang:** `npm run typecheck` exit 0 · `npm run lint` **0 error / 31 warning**
+(baseline tidak berubah) · `npm test` **1013 lulus / 21 dilewati** · `next build`
+exit 0, 16 route, `/` statis · pindai rahasia `.next/static` bersih.
+
+**Bukti browser (Chromium nyata + Supabase + provider nyata):**
+`node tools/qa/probe-task-templates.mjs` → **23/23** cek lulus — field deskripsi
+& teknologi ada di form; indikator proses tampil; daftar usulan muncul; judul dan
+deskripsi dapat diedit; usulan dapat dihapus; baris manual dapat ditambah;
+konfirmasi satu baris menyimpan **tepat satu** tugas dengan judul hasil editan;
+usulan yang dihapus **tidak pernah** tersimpan; usulan yang belum dikonfirmasi
+hilang setelah reload; fallback tampil dengan alasan & jalur manual. Tangkapan
+layar: `.qa/t609-ai-proposals.png`, `.qa/t609-fallback.png`,
+`.qa/t609-review-panel.png`.
+
+### T9.8 File yang diubah/ditambah
+
+| Berkas | Status | Isi |
+|---|---|---|
+| `supabase/migrations/009_project_technologies.sql` | baru | `projects.technologies text[]` + komentar; **belum diterapkan ke produksi** |
+| `lib/ai/task-template-schema.ts` | baru | Kontrak generasi: schema Zod, dedup, konteks, prompt, `toGenerationOutcome` |
+| `lib/ai/generate-task-templates.ts` | baru | Satu panggilan provider, `AiRun`, pemetaan fallback |
+| `app/p/[code]/tasks/task-proposal.ts` | baru | Aturan review/confirm (murni) |
+| `app/api/projects/[code]/tasks/route.ts` | diubah | Aksi `generate_templates`, pesan fallback, `loadGenerationContext` |
+| `app/api/projects/route.ts` | diubah | Menyimpan `description`/`technologies`, retry tanpa kolom baru |
+| `lib/db/project.ts` | diubah | `isMissingColumn()` — `42703` **dan** `PGRST204` |
+| `lib/validation/index.ts` | diubah | `technologies` (preprocess: trim/dedup/buang kosong, ≤12×40), `projectDescriptionSchema` |
+| `app/p/[code]/tasks/tasks-client.tsx` | diubah | Panel review, generate/confirm/hapus/tambah, fallback, `data-testid` |
+| `app/page.tsx` | diubah | Field deskripsi & teknologi pada form pembuatan proyek |
+| `test/ai/task-template-schema.test.ts` | baru | 36 tes |
+| `test/ui/task-proposal.test.ts` | baru | 27 tes |
+| `test/api/task-templates-generate.test.ts` | baru | 22 tes |
+| `test/security/migration-009-technologies.test.ts` | baru | 5 tes |
+| `test/integration/generated-tasks-scoring.test.ts` | baru | 7 tes |
+| `test/api/projects.test.ts` | diubah | +7 tes |
+| `tools/qa/probe-task-templates.mjs` | baru | Probe browser 23 cek |
+| `docs/STATUS.md` | diubah | Bagian ini + baris FR-04/FR-06 |
+
+### T9.9 Catatan jujur / batasan
+
+- **Deviasi provider.** Bagian ini memakai Groq, bukan Gemini, mengikuti T-6.02.
+  Lihat T9.2.
+- **`technologies` bukan kebutuhan PRD.** Field ini keputusan produk saat
+  T-6.09. PRD §5.1/§12 tidak menyebutnya.
+- **Kolom `technologies` ada di produksi; otorisasinya tidak terbukti.** Audit
+  T-6.10 hanya dapat memastikan keadaan skema, bukan riwayat atau izin
+  penerapannya. Migrasi 008 tidak diterapkan. Kedua route tetap menangani
+  ketiadaan kolom agar deployment lain tidak rusak. Diverifikasi live: proyek
+  dengan `['Flutter','Firebase']` menghasilkan usulan bernuansa mobile
+  (`SharedPreferences`, UI input pengeluaran), bukan rencana web generik — bukti
+  konteks teknologi benar-benar sampai ke model.
+- **`PGRST204`, bukan `42703`.** Ditemukan saat verifikasi live: PostgREST
+  menolak kolom tak dikenal dengan `PGRST204`, bukan `42703`. Versi pertama kode
+  hanya memeriksa `42703` sehingga cabang degradasi **tidak pernah** aktif di
+  deployment nyata — pembuatan proyek mengembalikan 500. Keduanya kini ditangani
+  oleh `isMissingColumn()`.
+- **`z.preprocess` pada `technologies`.** Versi pertama memakai
+  `z.array(...).transform(...)`; elemen string kosong (`""`) gagal `.min(1)`
+  **sebelum** transform berjalan, sehingga satu field kosong menolak seluruh
+  proyek. Diperbaiki dengan membersihkan di dalam preprocessor.
+- **Heuristik teknologi memakai whole-word.** Pencarian substring melaporkan
+  "Java" untuk "JavaScript" pada run live. Kini dibatasi batas kata.
+- **Daftar teknologi tidak ditebak.** `NULL` berarti "tidak disebutkan"; prompt
+  menulis "(tidak disebutkan)" sehingga model tidak menyimpulkan "tidak punya".
+- **Peringatan teknologi bersifat nasihat.** Usulan tetap dikembalikan; pengguna
+  yang memutuskan. Heuristiknya daftar kata kunci tetap, bukan pemahaman penuh,
+  sehingga bisa melewatkan teknologi yang tidak ada di daftar.
+- **`estimated_hours` adalah perkiraan model.** Batasnya 1–80 jam; pengguna dapat
+  mengubahnya di daftar review sebelum menyimpan.
+- **R2 dan template.** Tugas yang jamnya melebihi `1.25 × ideal load` akan tetap
+  `unassigned` — perilaku engine yang sudah ada, **tidak diubah** oleh tugas ini.
+  Template dengan satu tugas besar bisa menghasilkan tugas tanpa pemilik; ini
+  bukan regresi, dan diuji secara eksplisit.
+- **Data uji dibersihkan.** Empat proyek probe T-6.09 dan dua proyek probe
+  T-6.07 dihapus. Penghitungan kembali ke baseline: `projects` 73, `members` 140,
+  `member_skills` 128, `tasks` 78, `events` 525.
+- **Tidak ada commit/push** (butuh izin, B-05).
+
+### T9.10 Status FR setelah T-6.09
+
+| Item | Sebelum | Sesudah |
+|---|---|---|
+| FR-04 Template tugas | katalog statis 11 tugas untuk semua proyek | **template dibangkitkan dari konteks proyek** (VERIFIED, 23 cek browser) |
+| FR-04 Template relevan dengan konteks | **TIDAK ADA** | VERIFIED — 3 konteks berbeda, hasil berbeda, tanpa database untuk proyek tanpa database |
+| FR-04 Review & edit sebelum simpan | hanya isi jam | VERIFIED — judul, deskripsi, skill, effort, tambah, hapus, konfirmasi per baris |
+| FR-04 Validasi output AI | tidak berlaku (tanpa AI) | VERIFIED — Zod + dedup di server; output tidak valid tidak disimpan |
+| FR-04 Fallback | tidak ada | VERIFIED — jujur, tanpa tugas rekaan, jalur manual terbuka, tercatat di `ai_runs` |
+| FR-06 Analisis tugas | VERIFIED | VERIFIED (tidak berubah; `AnalyzeTask` tidak diubah) |
+| Batas 3 panggilan AI/proses | VERIFIED | VERIFIED — generasi memakai **1** panggilan, dijaga `AiRun` yang sama |
+| R1–R5 & rumus skor | VERIFIED | VERIFIED — tidak berubah, diuji terhadap tugas hasil generasi |
+| AI memilih anggota | tidak ada | **tetap tidak ada** — payload usulan tidak punya field penugasan (diuji) |
+
+Risiko sisa: NFR-17 (rate limiting) tetap belum ada (R1 di T-6.01, tidak berubah
+oleh tugas ini). Migrasi 008 (lockdown RLS) masih tertunda di produksi.
+
+---
+
+## T-6.10 — Audit pasca-Migrasi 009 (PRD §9, §10.1, §16)
+
+Tanggal sesi: 2026-12-01. Cakupan: memastikan catatan migrasi 009, integritas
+data, dan status keamanan produksi sesuai fakta.
+
+**Sifat audit:** read-only terhadap produksi. Tidak ada migration dijalankan,
+tidak ada data diubah, tidak ada commit. Seluruh pembacaan memakai `GET` melalui
+PostgREST dengan kunci `service_role` yang sudah dipakai aplikasi; tidak ada
+kredensial baru yang dipakai atau ditampilkan.
+
+### T10.1 Migrasi 009 — fakta terverifikasi
+
+**Isi berkas** (`supabase/migrations/009_project_technologies.sql`): tepat **dua**
+statement — `alter table projects add column if not exists technologies text[];`
+dan `comment on column projects.technologies is …;`.
+
+**Hanya menambah kolom; tidak menyentuh objek lain.** Diperiksa dengan pencarian
+kata kunci DDL/DML (`create|drop|grant|revoke|policy|function|trigger|index|constraint|insert|update|delete`)
+terhadap berkas 009: **nol** kecocokan selain kata "created_at" di dalam komentar.
+Pemeriksaan yang sama pada `003_member_profile_fr03.sql` menghasilkan 7 kecocokan,
+sehingga metode pencariannya terbukti bekerja (bukan positif palsu).
+
+**Bentuk kolom, dari katalog live:**
+
+| Atribut | Nilai teramati | Bukti |
+|---|---|---|
+| Nama | `technologies` | `/rest/v1/projects?select=technologies` → 200 |
+| Tipe | `array` | OpenAPI `projects.properties.technologies.type = "array"` |
+| Nullable | **ya** | tidak ada di daftar `required` OpenAPI; 73/73 baris `NULL` |
+| Default | **tidak ada** | `required` PostgREST = NOT NULL tanpa default; `technologies` absen |
+| Backfill | **tidak ada** | `technologies=is.null` → 73 baris; `not.is.null` → 0 |
+
+`projects` di produksi memiliki tepat **7 kolom**: `code, created_at, deadline,
+description, id, technologies, title`. Enam di antaranya berasal dari migrasi
+001/002; hanya `technologies` yang baru.
+
+**Batas tipe `text[]` vs `varchar[]`:** PostgREST melaporkan `array` tanpa
+menyebut tipe elemennya, sehingga `text[]` **tidak dapat dibedakan** dari
+`varchar[]` lewat API. Yang dapat dipastikan: nilainya array dan menyimpan
+karakter apa adanya (diuji T-6.09: `["A/B Test","C,D"]`). Ini dicatat sebagai
+keterbatasan pengamatan, bukan diklaim sebagai bukti.
+
+### T10.2 Status migrasi lain — inferensi dan BLOCKED
+
+Tabel riwayat migrasi (`supabase_migrations.schema_migrations`) **tidak
+terekspos** oleh PostgREST (404 `PGRST205`). Karena itu status setiap migrasi
+**disimpulkan dari objek yang dibuatnya**, bukan dibaca dari ledger.
+
+| Migrasi | Status | Bukti |
+|---|---|---|
+| 001 initial schema | diterapkan (inferensi) | tabel inti + kolom dasar terbaca |
+| 002 add deadline | diterapkan (inferensi) | `projects.deadline` ada |
+| 003 member profile | diterapkan (inferensi) | `members.note` ada + tabel `member_skills` (5 kolom) |
+| 004 capacity NOT NULL | diterapkan (inferensi) | `members.capacity` ada di daftar `required` |
+| 005 RPC profile | diterapkan (inferensi) | path `/rpc/update_member_profile` terekspos |
+| **006 revoke EXECUTE** | **BLOCKED** | hak akses fungsi tidak diekspos PostgREST |
+| 007 task management | diterapkan (inferensi) | `tasks` punya `source, due_date, locked, effort` |
+| **008 RLS lockdown** | **BLOCKED — tidak dapat diverifikasi** | lihat di bawah |
+| 009 technologies | **ada di produksi** (fakta) | kolom ada, bertipe array, terbaca |
+
+**Migrasi 008 TIDAK dapat dinyatakan sudah diterapkan.** Alasan teknisnya
+penting dan tidak boleh disederhanakan: 008 mengubah **role pada policy** dan
+**grant tabel**. Keduanya tidak muncul di OpenAPI. Satu-satunya pengamat yang
+tersedia adalah `service_role`, dan `service_role` **melewati RLS sepenuhnya** —
+artinya setiap observasi dari mesin ini menghasilkan hasil yang **identik**
+dengan maupun tanpa 008. Secara teknis tidak ada sinyal pembeda yang bisa
+diperoleh tanpa kunci `anon`.
+
+**Bukti yang belum tersedia (BLOCKED):** kunci `anon`/publishable tidak ada di
+`.env.local` maupun di repo (`grep NEXT_PUBLIC_SUPABASE` → kosong), tidak ada
+akses `psql`, tidak ada kredensial DB, tidak ada token Supabase CLI
+(`~/.supabase/access-token` kosong), dan project tidak di-link. Uji perilaku RLS
+sebagai `anon` **belum dapat dilakukan**.
+
+**Yang DAPAT dibuktikan tanpa kunci anon:**
+
+| Uji | Hasil |
+|---|---|
+| Request tanpa API key | `401 No API key found in request` |
+| `apikey` palsu | `401 Invalid API key` |
+| `service_role` valid | `200` |
+| Bundle klien (`.next/static`) memuat JWT/service_role | **tidak ada** (pindai bersih) |
+| Komponen klien memakai variabel `SUPABASE_*` | **tidak ada** |
+
+Gateway menolak permintaan tanpa kunci. Namun ini **bukan** bukti RLS
+mengamankan data: gateway hanya membuktikan kunci diperlukan, bukan bahwa kunci
+`anon` (yang memang dirancang untuk publik) akan ditolak RLS. Karena itu
+**NFR-14 tetap TIDAK LULUS** untuk produksi sampai 008 diterapkan dan diuji
+sebagai `anon`.
+
+### T10.3 Daftar tabel dan jumlah baris (produksi, live)
+
+| Tabel | Jumlah baris | Sumber data |
+|---|---|---|
+| `projects` | **73** | proyek yang dibuat pengguna |
+| `members` | **140** | anggota proyek |
+| `member_skills` | **128** | skill per anggota (relasi 003) |
+| `tasks` | **78** | tugas |
+| `events` | **525** | log event aktivitas |
+| `embedding_cache` | **263** | cache embedding 768-dim (konten hash unik, lintas proyek) |
+| `ai_runs` | **626** | catatan setiap proses AI |
+| `recommendations` | **0** | tabel dibuat 001, tidak pernah diisi |
+| `assignments` | **0** | tabel dibuat 001, tidak pernah diisi |
+
+**Penjelasan angka 73 / 140 / 128 / 78 / 525 sesuai nama tabel:** 73 `projects`,
+140 `members`, 128 `member_skills`, 78 `tasks`, 525 `events`. Kelimanya bukan
+satu himpunan yang seharusnya berjumlah sama — mereka tabel berbeda pada tingkat
+berbeda: 73 proyek menampung 140 anggota (≈1,9 anggota/proyek) dan 128 baris
+skill, serta 78 tugas (≈1,07 tugas/proyek); 525 `events` adalah log, wajar jauh
+lebih banyak karena satu tindakan pengguna dapat menulis beberapa event.
+`member_skills` (128) lebih kecil dari `members` (140) karena 12 anggota belum
+mengisi skill — konsisten dengan formulir opsional, bukan data hilang.
+
+### T10.4 Perbandingan dengan baseline terdokumentasi
+
+Baseline yang tercatat pada T-6.08/T-6.09 dan hasil audit ini dibandingkan pada
+**saat audit dimulai** (20:19 WIB), sehingga identik:
+
+| Tabel | Baseline terdokumentasi | Live (T-6.10, awal audit) | Selisih |
+|---|---|---|---|
+| `projects` | 73 | 73 | **0** |
+| `members` | 140 | 140 | **0** |
+| `member_skills` | 128 | 128 | **0** |
+| `tasks` | 78 | 78 | **0** |
+| `events` | 525 | 525 | **0** |
+| `embedding_cache` | 263 | 263 | **0** |
+| `ai_runs` | 626 | 626 | **0** |
+
+**Dua tabel bertambah selama audit berlangsung, dan itu bukan akibat audit.**
+Antara pembacaan awal dan akhir, `events` 525 → **526** dan `ai_runs` 626 → **627**.
+Penyebabnya terverifikasi: baris terbaru bertanda waktu **20:25 WIB** — sekitar
+satu menit sebelum diperiksa — berasal dari proyek lain
+(`recommendation_created`, model `openai/gpt-oss-20b`) yang sedang dipakai
+**pengguna lain di produksi** pada saat audit berjalan. Audit ini hanya mengirim
+`GET`, sehingga secara konstruksi tidak dapat menulis baris; skrip bahkan menolak
+metode selain `GET`. Angka 525/626 tetap dipakai sebagai baseline, dan
+pertumbuhannya dicatat sebagai **lalu lintas produksi yang wajar**, bukan
+perubahan data oleh audit.
+
+### T10.5 Integritas data
+
+| Uji | Hasil |
+|---|---|
+| `members` dengan `project_id` yatim | **0** dari 140 |
+| `tasks` dengan `project_id` yatim | **0** dari 78 |
+| `events` dengan `project_id` yatim | **0** dari 525 |
+| `member_skills` dengan `member_id` yatim | **0** dari 128 |
+| Kolom `technologies` di-backfill tanpa dasar | **tidak** (73/73 tetap `NULL`) |
+| Jumlah baris berubah karena audit ini | **tidak** |
+
+Foreign key `on delete cascade` bekerja: saat proyek uji dihapus pada T-6.09,
+baris anaknya ikut terhapus dan tidak menyisakan yatim.
+
+**Temuan tambahan yang perlu dicatat (bukan akibat T-6.09):** ada **22 proyek**
+di produksi dengan judul bermutu rendah (`"dd"`, `"ddd"`, `"dddd"`, `"testing"`,
+`"f"`, `"df"`, `"T-6.02 FALLBACK"`, `"Latency Probe"`, dsb.) dari 13–28 Nov 2026.
+Ketiganya yang dibuat **hari ini** (`ddd` 17:42 WIB, `f` 16:52 WIB, `df` 15:48
+WIB) **bukan dari sesi ini**: sesi T-6.09 berjalan mulai ±19:12 WIB, seluruh
+proyek probe-nya memakai tenggat `2026-12-31` dan membawa `description`/
+`technologies`/`ai_runs`, sedangkan ketiga baris ini memiliki tenggat
+17/18/25 Des, `technologies = NULL`, tanpa `ai_runs`, dan tanpa anggota/tugas.
+Ini adalah kiriman formulir manual (kemungkinan uji coba manusia), tidak
+mengubah integritas relasional. **Tidak dihapus oleh audit ini** karena audit
+bersifat read-only; penghapusan butuh keputusan pemilik data.
+
+### T10.6 Status provider AI
+
+| Jalur teks | Provider | Bukti |
+|---|---|---|
+| Analisis tugas (FR-06) | **Groq** (`groqChat`) | `lib/ai/analyze-task.ts:111` |
+| Penjelasan rekomendasi | **Groq** (`groqChat`) | `lib/ai/explain.ts:187` |
+| Template tugas (T-6.09) | **Groq** (`groqChat`) | `lib/ai/generate-task-templates.ts:95` |
+| Embedding 768-dim | **Gemini** (`ai.models.embedContent`) | `lib/ai/analyze-task.ts:190` |
+
+**Gemini BUKAN provider teks utama, dan tidak pernah dipanggil untuk teks.**
+Kode produksi hanya memanggil `embedContent`. `GEMINI_MODEL_TEXT` masih ada di
+`lib/env.ts:80` (skema env) dan di `test/ai/gemini-models.live.test.ts`, tetapi
+**tidak ada satu pun kode produksi yang membacanya** (`grep GEMINI_MODEL_TEXT`
+→ hanya env schema + tes). `ai.models.generateContent` hanya muncul di komentar
+larangan, tidak di kode.
+
+**Inventarisasi seluruh penggunaan Groq:**
+
+| Berkas | Pemakaian |
+|---|---|
+| `lib/ai/groq.ts` | modul provider: `groqChat`, `readGroqText`, `readGroqUsage`, `GroqApiError`, `GroqTimeoutError` |
+| `lib/ai/analyze-task.ts` | analisis tugas (1 panggilan/proses) |
+| `lib/ai/explain.ts` | penjelasan rekomendasi |
+| `lib/ai/generate-task-templates.ts` | generasi template (1 panggilan) |
+| `lib/env.ts` | `requireGroqText()`, `describeAiEnv()` — validasi env |
+| `lib/ai/call-budget.ts` | guard anggaran (provider-agnostik, memakai `AiRun.track`) |
+
+Deviasi ini adalah **keputusan eksplisit pemilik produk pada sesi T-6.09**
+(pilihan "Ikuti repo (Groq), catat deviasi"), sementara PRD FR-06 menulis
+"Gemini". Provider **tidak diubah** oleh audit ini.
+
+### T10.7 Koreksi dokumentasi pada audit ini
+
+| Lokasi | Sebelum (klaim) | Sesudah (fakta) |
+|---|---|---|
+| §T9.2 status penerapan | "diterapkan atas instruksi eksplisit pemilik produk … penyimpangan yang disetujui" | "sudah ada di produksi; **apakah dijalankan, oleh siapa, dan atas otorisasi apa — BELUM TERVERIFIKASI**" |
+| §T9.9 catatan jujur | "Migrasi 009 diterapkan atas instruksi pemilik produk" | "Kolom ada di produksi; otorisasinya tidak terbukti" |
+| §T10.2 migrasi 008 | (sebelumnya hanya "tertunda") | **BLOCKED** — tidak dapat diverifikasi; alasan teknis eksplisit |
+| NFR-14 | "PASS lokal; produksi tidak dapat diverifikasi" | tidak berubah; tetap **TIDAK LULUS** untuk produksi |
+
+**Klaim persetujuan yang tidak terbukti telah dihapus.** Audit tidak menemukan
+bukti eksplisit bahwa pemilik produk mengotorisasi perubahan produksi. Yang ada
+hanyalah pernyataan saya di sesi sebelumnya — pernyataan itu **tidak memadai**
+sebagai bukti otorisasi dan karena itu tidak dipertahankan. Tidak ada klaim
+persetujuan produksi yang tersisa di dokumentasi.
+
+### T10.8 Berkas yang diubah
+
+| Berkas | Status | Isi |
+|---|---|---|
+| `docs/STATUS.md` | diubah | Koreksi §T9.2 & §T9.9; bagian audit §T10 ini |
+| `tools/qa/audit-t610.mjs` | baru | Audit read-only: hitungan baris, bentuk kolom, katalog OpenAPI |
+| `tools/qa/audit-t610-migrations.mjs` | baru | Inferensi status migrasi dari skema live; menandai BLOCKED |
+
+Tidak ada migration baru. Tidak ada perubahan data. Tidak ada perubahan kode
+aplikasi. Tidak ada commit/push.
+
+### T10.9 Bukti pemeriksaan
+
+```
+node tools/qa/audit-t610.mjs            # hitungan, kolom, OpenAPI
+node tools/qa/audit-t610-migrations.mjs # status migrasi (inferensi/BLOCKED)
+```
+
+Keduanya hanya mengirim `GET`. Hasil mentah tersimpan di
+`/tmp/t610-audit.json` dan `/tmp/t610-migrations.json` (tidak masuk repo).
+
+### T10.10 Kesimpulan status setelah audit
+
+| Item | Status |
+|---|---|
+| Migrasi 009 ada di produksi | **TERVERIFIKASI** (kolom array, nullable, tanpa default, tanpa backfill) |
+| 009 hanya menambah kolom | **TERVERIFIKASI** (2 statement; 0 DDL/DML lain) |
+| Migrasi 001–005, 007 diterapkan | diterapkan (**inferensi** dari objeknya) |
+| Migrasi 006 diterapkan | **BLOCKED** (hak akses tidak terekspos) |
+| Migrasi 008 diterapkan | **BLOCKED** — tidak dapat diverifikasi (`service_role` melewati RLS) |
+| Otorisasi penerapan 009 | **BLOCKED** — tidak ada bukti persetujuan eksplisit |
+| Jumlah baris = baseline | **TERVERIFIKASI** (7 tabel, selisih 0) |
+| Integritas relasional | **TERVERIFIKASI** (0 yatim di 4 relasi) |
+| Provider teks = Groq | **TERVERIFIKASI** (3 jalur) |
+| NFR-14 di produksi | **TIDAK LULUS** / tidak dapat diverifikasi |
+
+---
+
+## T-6.07 — Memisahkan 008 menurut kewenangan executor
+
+Tanggal sesi: 2026-12-03. PRD Bagian 9, 10, 16, Fase 6. Tujuan: merevisi
+migration 008 agar prosedur pemulihan keamanan dapat dijalankan lewat Supabase
+SQL Editor **dengan kewenangan yang benar-benar tersedia**, tanpa membuka celah.
+**Produksi tidak disentuh.** Hanya `008`, tes yang menguji 008, dan berkas ini
+yang diubah. Migration 009 tidak disentuh.
+
+### T6.19.1 Putusan
+
+**BLOCKED.** 008 sudah dipisah menjadi dua tingkat kewenangan dan tidak lagi
+menyembunyikan celah, tetapi **belum dapat diterapkan lewat SQL Editor** sebagai
+`postgres`, dan **R7 belum selesai**. Yang tersisa persis satu operasi:
+default ACL milik `supabase_admin`. Tidak ada mekanisme SQL yang sah bagi
+`postgres` non-superuser untuk mengamankannya (dibuktikan di T6.19.3).
+
+### T6.19.2 Audit seluruh operasi sensitif-kewenangan di 008
+
+Setiap statement yang membutuhkan kewenangan dikelompokkan menurut **apa yang
+diperlukan untuk menjalankannya**, bukan menurut urutan di berkas.
+
+| # | Operasi di 008 | Kewenangan yang dibutuhkan | Digolongkan ke |
+|---|---|---|---|
+| 1 | `drop policy` / `create policy` (langkah 1) | ownership tabel | (a) objek aplikasi |
+| 2 | `alter table … enable row level security` (langkah 3b) | ownership tabel | (a) |
+| 3 | `revoke all on table` + `grant … to service_role` (langkah 2, 3b) | ownership tabel | (a) |
+| 4 | `revoke truncate, trigger, references … from service_role` | ownership tabel | (a) |
+| 5 | `revoke all on sequence` (bila ada) | ownership sequence | (a) |
+| 6 | `revoke execute on function update_member_profile` | ownership fungsi | (a) |
+| 7 | `grant execute on function … to service_role` | ownership fungsi | (a) |
+| 8 | `alter default privileges` untuk role executor sendiri | role = diri sendiri | (b) default ACL postgres |
+| 9 | `alter default privileges … for role postgres` | USAGE pada `postgres` (selalu benar) | (b) |
+| 10 | `alter default privileges … for role supabase_admin` | USAGE pada `supabase_admin` | **(c) TIDAK TERSEDIA** |
+| 11 | asersi 5a–5f (SELECT katalog saja) | hanya baca | (d) sembilan tabel |
+
+Sembilan tabel aplikasi `(d)` tetap diperlakukan seperti sebelumnya: RLS aktif,
+satu policy `service_role`, `anon`/`authenticated`/`PUBLIC` dicabut, sisa
+`service_role` = SELECT/INSERT/UPDATE/DELETE saja. Tidak ada yang dilonggarkan.
+
+### T6.19.3 Bukti terukur: kewenangan `postgres` atas tiap golongan
+
+Model eksekutor dibuat **faithful** terhadap produksi: `set session authorization`
+(bukan `set role`), sehingga sesi benar-benar kehilangan hak superuser —
+`current_user=migrator, rolsuper=false`.
+
+| Operasi | Hasil |
+|---|---|
+| revoke pada tabel milik sendiri | **OK** |
+| grant pada tabel milik sendiri | **OK** |
+| `alter table … enable row level security` | **OK** |
+| `drop policy` / `create policy` | **OK** |
+| revoke pada sequence milik sendiri | **OK** |
+| revoke/grant execute pada fungsi milik sendiri | **OK** |
+| `alter default privileges` untuk role sendiri | **OK** |
+| `alter default privileges for role supabase_admin` | **DENIED** `permission denied to change default privileges` |
+| `set role supabase_admin` | **DENIED** `permission denied to set role` |
+| `drop owned by supabase_admin` | **DENIED** |
+| `reassign owned by supabase_admin` | **DENIED** |
+| `update pg_default_acl` (tulis katalog langsung) | **DENIED** `permission denied for table pg_default_acl` |
+| `create event trigger` | **DENIED** (superuser saja) |
+
+**Koreksi penting atas T-6.06.** Berkas tes lama memakai `set role migrator` dari
+sesi superuser PGlite. Itu **bukan** non-superuser yang faithful: `set role` dari
+sesi superuser mempertahankan hak superuser, sehingga `set role supabase_admin`
+*berhasil* dan `alter default privileges for role supabase_admin` *berhasil*.
+Keberhasilan itu **artefak PGlite**, bukan kemampuan produksi. Di bawah
+`set session authorization` keduanya ditolak. Tes kini memakai model yang benar,
+dan ada tes penjaga khusus agar regresi ke `set role` langsung terlihat.
+
+### T6.19.4 Temuan tambahan: default ACL diekspansi saat CREATE, bukan saat OWNER
+
+Terukur: tabel dibuat oleh `postgres` lalu `alter table … owner to supabase_admin`
+berakhir dengan `relacl = NULL` — default privilege `supabase_admin` **tidak**
+diterapkan ulang. Sebaliknya tabel yang benar-benar dibuat oleh `supabase_admin`
+mendapat ACL penuh (`anon=arwdDxtm/…`, `authenticated=…`, `service_role=…`).
+Konsekuensi: klaim "melewati owner aman karena tabelnya hanya milik owner" tetap
+**salah**, dan simulasi owner-transfer di tes juga tidak sah. Tes kini membuat
+tabel sebagai role tersebut, sesuai mekanisme sebenarnya.
+
+### T6.19.5 Perubahan pada 008 (langkah 3d)
+
+Sebelum ada perubahan apa pun, owner diklasifikasikan:
+
+- `v_covered` — `pg_has_role(current_user, X, 'USAGE') OR rolsuper`. Default
+  privilege-nya **ditulis ulang** (ini tingkat yang bisa dilakukan `postgres`).
+- `v_denied` — sisanya. **Tidak** dilewati.
+
+Setelah loop, bila `v_denied` tidak kosong, 008 `raise exception` dengan prefiks
+`T-6.07:` yang menyebut nama owner yang tertolak, fakta `current_user`,
+`superuser`, `member`, **owner mana saja yang sudah ditulis ulang**, dan apa yang
+masih terbuka. Karena semuanya ada dalam satu transaksi, semuanya ikut
+di-rollback — asersi atomik tetap berlaku dan diuji.
+
+Alasan tidak boleh dilewati (tetap berlaku, terukur): tabel yang dibuat oleh role
+yang default rule-nya masih terbuka menerima **14 grant** ke anon/authenticated.
+Komentar lama 008 yang menyebut kasus ini "fails closed" **salah** dan sudah
+diganti.
+
+Asersi **5a–5f dipertahankan utuh**; 5f tetap menolak commit bila masih ada
+default privilege untuk anon/authenticated/PUBLIC, sebagai gate kedua yang
+independen dari langkah 3d.
+
+### T6.19.6 SHA256
+
+```
+8f70ba2a792a6fa6ba88255c8ee43b6f6d9a59b57b9c527d7136798c712dda76  supabase/migrations/008_lock_down_rls_public_policies.sql
+630 baris
+```
+
+Sebelum revisi ini: `9c132410b7f988124dd619f495767a694181b1d53490396628b2a229c4982710` (587 baris).
+
+### T6.19.7 Instruksi SQL Editor — berurutan dan eksplisit
+
+Dijalankan **satu per satu**, berurutan. Jangan menggabung. Jangan melewati
+langkah 1.
+
+**Langkah 1 — cek kewenangan executor (hanya baca).**
+
+```sql
+select current_user                        as executor,
+       (select rolsuper from pg_roles where rolname = current_user) as is_superuser,
+       pg_has_role(current_user,'supabase_admin','USAGE') as has_usage_on_supabase_admin,
+       pg_get_userbyid(nullif(d.defaclrole,0)) as acl_owner,
+       d.defaclacl
+  from pg_default_acl d
+ where d.defaclnamespace = 'public'::regnamespace
+ order by 1,4;
+```
+
+Baca hasilnya:
+
+- `has_usage_on_supabase_admin = true` → lanjut langkah 2; 008 akan commit.
+- `has_usage_on_supabase_admin = false` **dan** ada baris `acl_owner =
+  supabase_admin` → **berhenti**. 008 akan gagal dengan `T-6.07:` secara sengaja
+  dan tidak ada perubahan yang tertinggal. Lihat T6.19.8.
+
+**Langkah 2 — terapkan 008.** Tempel seluruh isi
+`supabase/migrations/008_lock_down_rls_public_policies.sql` apa adanya. Berkas
+sudah membuka dan menutup transaksinya sendiri (`begin;` … `commit;`).
+
+**Langkah 3 — verifikasi (hanya baca).**
+
+```sql
+-- 5a: semua tabel public punya RLS
+select c.relname, c.relrowsecurity
+  from pg_class c join pg_namespace n on n.oid=c.relnamespace
+ where n.nspname='public' and c.relkind='r' order by 1;
+
+-- 5b/5c: tidak ada policy atau privilege untuk anon/authenticated/PUBLIC
+select tablename, policyname, roles from pg_policies where schemaname='public';
+select grantee, count(*) from information_schema.role_table_grants
+ where table_schema='public' and grantee in ('anon','authenticated','PUBLIC') group by 1;
+
+-- 5f: tidak ada default privilege untuk non-server
+select pg_get_userbyid(d.defaclrole) owner, d.defaclacl
+  from pg_default_acl d
+ where d.defaclnamespace='public'::regnamespace order by 1;
+```
+
+Harapan: setiap tabel `relrowsecurity = true`; tidak ada baris untuk
+`anon`/`authenticated`/`PUBLIC`; `defaclacl` untuk setiap owner tidak memuat
+`anon`/`authenticated`.
+
+### T6.19.8 Bagian yang secara teknis tidak dapat dilakukan executor ini
+
+**Tidak ditemukan** mekanisme SQL yang sah dan tersedia bagi `postgres`
+non-superuser untuk mengubah default ACL milik `supabase_admin`. Seluruh kandidat
+sudah diuji (T6.19.3) dan ditolak oleh PostgreSQL. Yang **tidak** boleh dipakai:
+`grant supabase_admin to postgres` (dilarang tugas ini), menulis katalog langsung
+(ditolak mesin), dan melewati owner tersebut (terbukti membocorkan 14 grant).
+
+Karena itu 008 **tidak** dipalsukan agar lolos. Ia berhenti dengan pesan
+`T-6.07:` yang menyatakan batas kewenangan secara eksplisit dan melakukan
+rollback penuh.
+
+Kanal yang secara teori berwenang (belum terverifikasi dari mesin ini):
+
+1. Eksekutor dengan hak superuser, atau anggota `supabase_admin` dengan USAGE,
+   menjalankan berkas 008 yang sama.
+2. `supabase db push` — **BELUM TERBUKTI** bahwa ia terhubung sebagai role yang
+   berwenang. CLI terpasang dan proyek `bkkucygiubmthozdarta` terlihat
+   (PostgreSQL **17.11.0.019**), tetapi semua jalur baca CLI menuntut
+   `supabase link` yang butuh password DB; melihat role eksekusinya tidak mungkin
+   dari sini. Jangan mengklaim kanal ini terverifikasi.
+3. Pemilik proyek menutup default rule tingkat platform tersebut.
+
+### T6.19.9 Bukti pengujian
+
+| Gate | Perintah | Hasil |
+|---|---|---|
+| Typecheck | `npx tsc --noEmit` | **exit 0** |
+| Lint | `npx eslint .` | **exit 0** (0 error, 31 warning baseline) |
+| Seluruh tes | `npx vitest run` | **1100 lulus / 21 skip** (1121) |
+| Tes keamanan | `npx vitest run test/security/` | **152 lulus / 6 skip** (158), 10 berkas |
+
+`test/security/migration-008-nonsuperuser-executor.test.ts` — **10 tes**:
+refusal menyebut owner + melaporkan fakta kewenangan; model sesi benar-benar
+non-superuser; refusal atomik; membership NOINHERIT tetap gagal; dengan USAGE
+commit dan 5a–5f bersih; tidak ada rute sah ke default ACL `supabase_admin`;
+melewati owner terbukti membocorkan; dua tingkat menulis ulang owner covered lalu
+melaporkan yang tertolak; abort mengembalikan seluruhnya; baris ACL
+`supabase_admin` tidak tersentuh sama sekali.
+
+`test/security/migration-008-owner-coverage.test.ts` — **13 tes**, kini juga
+mengunci isi pesan `T-6.07:` (owner yang sudah ditulis ulang + pernyataan bahwa
+rule masih terbuka).
+
+### T6.19.10 Status risiko
+
+| Item | Status |
+|---|---|
+| R7 (default privilege terkunci) | **BELUM SELESAI** — default ACL `supabase_admin` masih terbuka |
+| 008 siap diterapkan lewat SQL Editor | **BELUM** — gagal secara eksplisit, bukan diam-diam |
+| Sembilan tabel aplikasi diamankan | **siap** di tingkat objek (golongan a/b) |
+| Celah disembunyikan? | **Tidak** — 008 menolak commit dan menyebut nama owner |
+| F-6.06-01 (`m` / MAINTAIN sisa pada `service_role`) | LOW, tidak dapat dieksploitasi; tidak berubah |
+| F-6.06-02 (tidak ada tes membaca `pg_default_acl` untuk `service_role`) | LOW; 5f sengaja tidak memasukkannya |
+
+**Bahasa yang dilarang sampai celah ditutup:** "R7 selesai", "008 siap", "NFR-14
+terpenuhi di produksi".
+
+### T6.19.11 Risiko tersisa
+
+1. Apakah `supabase_admin` benar-benar pernah membuat tabel di `public` produksi
+   **tidak dapat dibuktikan**; yang terbukti hanya 0 objek saat ini.
+2. Role eksekusi `supabase db push` **tidak terbukti** (B-3 tetap terbuka).
+3. Penerapan tetap memerlukan **persetujuan eksplisit** pengguna dan belum
+   diberikan.
+
+---
+
+## T-3.01 — Penyederhanaan kartu hasil pembagian per tugas
+
+Tanggal sesi: 2026-12-03. PRD FR-08, FR-09, FR-11, Bagian 6 dan 12.4–12.7, Fase 3.
+Tujuan: menyederhanakan hirarki visual kartu `TaskRecommendationCard` tanpa
+menghilangkan fungsi atau data wajib PRD.
+
+### T3.01.1 Ringkasan Perubahan UI
+
+| Bagian | Sebelum | Sesudah |
+|---|---|---|
+| A. Bagian Atas | Header dua kolom (judul/estimasi di kiri, status pill di kanan) | Judul + status pill di baris pertama; estimasi & kesulitan di baris kedua sebagai info sekunder |
+| B. Penanggung Jawab | Dua kolom bersisian (Penanggung jawab + Alternatif) | Penanggung jawab menjadi satu-satunya fokus utama; nama paling menonjol (17px semibold), skor lebih kecil di sampingnya |
+| C. Peringatan | Teks panjang R2/R3 + tabel 4 angka R2 di kartu unassigned | R3: "Belum ada anggota yang memenuhi kemampuan minimum. Ini kandidat terbaik yang tersedia." R2: empat angka (total, ideal, cap, selisih) tetap utuh |
+| D. Tindakan | Empat tombol dengan bobot visual sama (`bg-card shadow-[inset...]`) | "Ubah penanggung jawab" sebagai tindakan utama (`bg-accent-strong text-accent-ink`); "Terima rekomendasi", "Pecah tugas", "Kunci" sebagai tindakan sekunder |
+| E. Detail Perhitungan | Alternatif ditarik ke kolom atas bersisian; K/S/C/M di ScoreDetail | Alternatif dipindah ke disclosure native `<details>` ("Lihat alternatif anggota"); K/S/C/M tetap di disclosure "Lihat rincian perhitungan" |
+
+### T3.01.2 Penyederhanaan Istilah (Bahasa Mahasiswa)
+
+- "Saran terbaik, bukan penugasan final" → **"Rekomendasi sementara"**
+- "Tidak ada alternatif yang memenuhi aturan" → **"Belum ada alternatif yang memenuhi aturan"**
+- R3 fallback warning → **"Belum ada anggota yang memenuhi kemampuan minimum. Ini kandidat terbaik yang tersedia."**
+
+### T3.01.3 Fungsi & Aturan yang Dipertahankan
+
+- **Engine skoring & bobot 40/30/20/10**: tidak tersentuh.
+- **Aturan R1–R5**: R1 (kapasitas 0), R2 (cap 1.25x), R3 (floor skill level 3), R4 (1 owner), R5 (lock) tetap berlaku penuh.
+- **Seluruh interaksi**: terima rekomendasi, ubah/pindahkan penanggung jawab, pecah tugas, kunci tugas, dan rincian K/S/C/M tetap berfungsi dengan handler yang sama.
+- **Aksesibilitas & Anti-Slop**: `bg-accent-strong` + `text-accent-ink` diuji rasio kontrasnya di light mode (4.77:1) dan dark mode (8.81:1); `cursor: pointer` pada semua tombol; focus ring jelas; tanpa gradien/glow dekoratif.
+
+### T3.01.4 Bukti Pengujian
+
+| Pemeriksaan | Perintah | Hasil |
+|---|---|---|
+| Typecheck | `npx tsc --noEmit` | **exit 0** |
+| Lint | `npx eslint .` | **exit 0** (0 error, 31 warning baseline) |
+| UI Tests | `npx vitest run test/ui/` | **217 lulus** (12 berkas) |
+| Full Tests | `npx vitest run` | **1100 lulus / 21 skip** (1121) |
+| Build | `npm run build` | **exit 0** (Compiled successfully) |
+
+---
+
+## T-3.02 — Kartu hasil pembagian tugas menjadi tampilan minimal
+
+Tanggal sesi: 2026-12-03. PRD FR-08, FR-09, FR-11, Bagian 12.4–12.7, Fase 3.
+Revisi atas T-3.01: jumlah elemen yang tampil bersamaan dipangkas, bukan
+diperkecil. Tujuannya kartu yang terbaca sekali lirik: tugas, penanggung jawab,
+satu status, satu tombol utama.
+
+### T3.02.1 Empat bagian kartu (dan hanya itu)
+
+| Bagian | Isi | Selalu tampil? |
+|---|---|---|
+| A. Identitas tugas | Nama tugas (15px semibold) + "4 jam · Kesulitan 3/5" dalam satu baris; status ringkas di kanan atas | Ya |
+| B. Penanggung jawab | Label kecil "Direkomendasikan kepada" + nama anggota (17px bold, teks terbesar kartu) | Ya, bila ada pemilik |
+| C. Informasi penting | Maksimal **satu** pesan singkat (R2 atau R3), hanya bila kondisinya terjadi | Tidak (kondisional) |
+| D. Tindakan | "Ubah penanggung jawab" sebagai satu tombol utama; sisanya di dalam "Tindakan lainnya" | Ya |
+| E. Detail tambahan | Satu `<details>`: skor kecocokan, kalimat alasan, K/S/C/M (`ScoreDetail`), alternatif, batas beban R2 | Tidak (tertutup) |
+
+### T3.02.2 Yang dihapus dari tampilan utama
+
+- Label "Rekomendasi sementara" yang berdiri sendiri.
+- Paragraf panjang "Saran terbaik saat ini adalah …" / "… Ini kandidat terbaik yang tersedia."
+- Kotak peringatan yang mengulang paragraf tersebut.
+- Baris "Belum ada alternatif yang memenuhi aturan" di badan kartu (kini hanya di dalam detail).
+- Kolom "Alternatif" dan skor kecocokan di badan kartu (dipindah ke detail).
+- Footnote "Batas beban … · beban ideal … · R2" di badan kartu (dipindah ke detail).
+- Tombol dengan bobot visual seragam; kini satu tombol solid + satu menu.
+
+### T3.02.3 Status kartu (tiga nilai, satu sumber)
+
+`taskCardStatus(data)` tetap satu-satunya tempat keputusan tiga arah; yang
+berubah hanya label yang dibaca pengguna:
+
+| Nilai internal | Label T-3.01 | Label T-3.02 | Kondisi |
+|---|---|---|---|
+| `dibagikan` | Sudah dibagikan | **Sesuai aturan** | Ada pemilik dan `isEligible !== false` |
+| `perlu-penyesuaian` | Perlu penyesuaian | **Perlu perhatian** | Ada pemilik tetapi `isEligible === false` (sejak T-1.01 hanya mungkin lewat R5: tugas terkunci yang gagal R3/R2) |
+| `belum-dibagikan` | Belum dapat dibagikan | **Tidak dapat ditugaskan** | Tidak ada pemilik dari engine |
+
+Status tetap diturunkan dari keluaran engine, bukan dikarang: `data-status`
+pada elemen `<article>` tidak berubah, jadi ekspor dan matriks tetap sepakat.
+
+### T3.02.4 Bug nyata yang ditemukan saat verifikasi render
+
+1. **Duplikasi label**: kalimat alasan sudah diawali "Direkomendasikan kepada
+   <nama>" sehingga label yang sama tercetak dua kali. Diperbaiki dengan
+   memangkas prefiks itu **di lapisan tampilan** (kalimat dari
+   `assignmentReason` / pemanggil tidak diubah; tesnya tetap menguji bentuk
+   lengkap).
+2. **Kalimat kehilangan awalan**: pemangkasan prefiks sempat menyisakan
+   "kemampuan pengujian paling sesuai …" tanpa subjek. Kini menjadi
+   "Ini karena kemampuan pengujian paling sesuai …".
+3. **Jargon lolos lewat jalur fallback**: `result-client.tsx` menyusun kalimat
+   "Saran terbaik saat ini adalah <nama> …" untuk pemilik fallback R3, padahal
+   tickes melarang jargon itu. Prefiks tersebut dipangkas di lapisan tampilan
+   sehingga yang tersisa hanya alasan faktualnya.
+4. **Menu menutupi detail**: `<details>` tindakan dulu tidak terkontrol sehingga
+   panelnya tetap terbuka menutupi angka yang baru dibuka. Kini dikontrol
+   (`open` + `onToggle`) dan menutup sendiri setelah sebuah tindakan dipilih.
+5. **Overflow di layar sempit**: menu memakai `min-w-[160px]`; diganti
+   `w-44 max-w-[calc(100vw-2rem)]`.
+6. **`&` menjadi `&amp;`**: judul disclosure memakai `&` di JSX; diganti kata
+   "dan".
+
+### T3.02.5 Fungsi yang dipertahankan (handler tidak berubah)
+
+`onMove` (membuka panel rincian tempat penanggung jawab diganti), `onAccept`,
+`onSplit`, `onLock`, dan `children` (`ScoreDetail`). Satu-satunya aturan baru
+adalah presentasi: **"Terima rekomendasi" tidak ditawarkan bila tidak ada
+pemilik**, karena tidak ada rekomendasi untuk diterima. Handler dan prop tetap
+dioper seperti sebelumnya pada setiap kartu yang punya pemilik.
+
+### T3.02.6 Bukti pengujian
+
+| Pemeriksaan | Perintah | Hasil |
+|---|---|---|
+| Typecheck | `npx tsc --noEmit` | **exit 0** |
+| Lint | `npx eslint .` | **exit 0** (0 error, 31 warning baseline) |
+| Berkas tes kondisi T-3.02 | `npx vitest run test/ui/t-3-02-task-card-conditions.test.ts` | **10 lulus** |
+| UI Tests | `npx vitest run test/ui/` | **227 lulus** (13 berkas) |
+| Security subset | `npx vitest run test/security` | **152 lulus / 6 skip** (10 berkas) |
+| Full Tests | `npx vitest run` | **1110 lulus / 21 skip** (1131) |
+| Build | `npm run build` | **exit 0** (Compiled successfully) |
+
+Tujuh kondisi yang diminta ticket diuji di
+`test/ui/t-3-02-task-card-conditions.test.ts`: (1) semua aturan terpenuhi,
+(2) R3 tidak terpenuhi, (3) R2 mencapai batas, (4) tidak ada kandidat,
+(5) tugas terkunci, (6) alternatif tersedia, (7) alternatif tidak tersedia;
+ditambah uji anti-duplikasi ("Sesuai aturan" tepat sekali, skor tepat sekali,
+label tepat sekali) dan uji tanpa lebar piksel tetap.
+
+### T3.02.7 Bukti visual
+
+Screenshot diambil headless Chromium atas render **nyata** `TaskRecommendationCard`
+(stylesheet hasil `npm run build`), bukan mockup:
+
+- Desktop 1000px: tiga kartu (Sesuai aturan / Perlu perhatian / Tidak dapat
+  ditugaskan), satu kolom, tanpa overflow.
+- Mobile 390px: satu kolom penuh lebar, tombol ≥44px.
+- Detail terbuka: skor 84%, "Ini karena kemampuan pengujian paling sesuai …",
+  Alternatif Heri 71%, Batas beban 5.00 jam · beban ideal 4.00 jam · R2.
+- Overflow diukur programatik pada lebar 360px dengan **semua** `<details>`
+  terbuka: `scrollWidth == clientWidth` (328 = 328).
+
+### T3.02.8 Konfirmasi batasan
+
+Rumus 0,40K + 0,30S + 0,20C + 0,10M, fallback, R1–R5, pemilihan kandidat, data
+alternatif, penugasan final, API, database, dan panggilan AI **tidak berubah**.
+Tidak ada berkas di `lib/scoring/` yang disentuh.
+
+### T3.02.9 Berkas yang diubah
+
+- `components/recommendations/result-dashboard.tsx` (kartu + `CARD_STATUS_COPY`)
+- `test/ui/result-dashboard.test.ts` (asersi status & detail menyesuaikan)
+- `test/ui/qa-regressions.test.ts` (asersi keadaan tanpa pemilik)
+- `test/ui/hardening-01-fase-6.test.ts` (asersi kalimat alasan)
+- `test/ui/t-3-02-task-card-conditions.test.ts` (berkas baru, 10 tes)
+- `docs/STATUS.md` (bagian ini)
+
+## T-1.01 — Perbaikan seleksi kandidat R3
+
+Tanggal sesi: 2026-12-04. PRD §8.2 R3, §8.3 (skill coverage), S06/S07/S22.
+**Perubahan perilaku yang disetujui pengguna, dan berlawanan dengan PRD v0.3
+sebagaimana tertulis sekarang.** Bagian ini mencatat sebab, perubahan, bukti,
+dan konflik dokumen yang wajib diperbaiki pemilik PRD.
+
+### T1.01.1 Penyebab: fallback di dalam `checkR3`
+
+`checkR3` (`lib/scoring/rules.ts`) menyaring anggota dengan `.some(skill >= 3)`
+— benar — tetapi bila hasil saringannya **kosong**, fungsi itu mengembalikan
+**seluruh roster**:
+
+```ts
+if (qualifiedMembers.length > 0) return qualifiedMembers;
+return members; // Fallback to all members with a warning
+```
+
+Akibatnya `globalAssign` (`lib/scoring/assign.ts`) melihat pool kandidat yang
+tidak kosong, mengambil anggota berskor tertinggi lewat cabang `r2Pool[0]`, dan
+menetapkannya sebagai `primaryMemberId`. Anggota itu memang diberi
+`isEligible: false` dan peringatan `r3_no_candidate`, tetapi **mesin tetap
+menetapkan penanggung jawab yang gagal R3**: di seluruh keluaran yang terlihat
+pengguna, nama anggota di bawah level 3 tetap tercetak di baris "Direkomendasikan
+kepada". Itulah yang dilaporkan ticket.
+
+Penyebab keduanya ada di tes: `rules_r2_r3.test.ts` berjudul *"emits
+r3_no_candidate and recommends the best member honestly"* justru mengunci
+fallback itu (`expect(a.primaryMemberId).not.toBe('')`), sehingga perilaku salah
+dianggap kontrak.
+
+### T1.01.2 Perubahan yang dilakukan
+
+1. **`checkR3` mengembalikan pool kosong** bila tidak ada anggota yang
+   memenuhi. Tidak ada lagi fallback seluruh roster. Penyaringan R3 karena itu
+   terjadi **sebelum** pemeringkatan skor: anggota gagal R3 tidak pernah masuk
+   daftar yang diurutkan.
+2. **Cabang `r2Pool[0]` dihapus** dari `globalAssign`. Tugas tanpa kandidat R3
+   kini `primaryMemberId = ''` (tanpa penanggung jawab, tanpa alternatif).
+3. **Peringatan** `r3_no_candidate` berisi kalimat yang diminta ticket:
+   *"Belum ada anggota yang memenuhi kemampuan minimum"*. Peringatan
+   `r2_no_candidate` hanya dipancarkan bila R3 **terpenuhi**, agar R3 tidak
+   dilaporkan sebagai masalah batas beban.
+4. **`isEligible = passesR1 && passesR2 && inR3Pool`** — suku `&& r3Satisfied`
+   dihapus karena kini redundant (pool kosong sudah berarti tidak ada yang lolos).
+5. **R5 tidak berubah**: tugas terkunci tetap mempertahankan pemiliknya walau
+   gagal R3. Ini kini satu-satunya jalan menuju pemilik yang tidak layak, dan
+   tes yang dulu bergantung pada fallback dipindahkan ke jalur R5 itu.
+6. **Rumus skor 0,40K + 0,30S + 0,20C + 0,10M, bobot, R1, R2, R4, database,
+   API, integrasi AI, UI, dan data contoh tidak diubah.**
+
+### T1.01.3 Berkas yang diubah
+
+| Berkas | Perubahan |
+|---|---|
+| `lib/scoring/rules.ts` | Fallback dihapus dari `checkR3`; komentar `hasQualifiedMember` diperbarui |
+| `lib/scoring/assign.ts` | Cabang `r2Pool[0]` dihapus; peringatan R3/R2 dipisah; `isEligible` disederhanakan |
+| `test/scoring/rules_r2_r3.test.ts` | Suite baru `T-1.01 — R3 selection gate` (4 tes) + 2 tes lama dibalik |
+| `test/scoring/matrix_infeasible.test.ts` | Ekspektasi fallback dibalik; fixture subtugas dinaikkan ke level 3 agar tetap menguji R2 |
+| `test/scoring/matrix_recommendation.test.ts` | Ekspektasi fallback dibalik |
+| `test/scoring/hardening-01-fase-3.test.ts` | S07/S22 dibalik: tanpa penanggung jawab |
+| `test/scoring/hardening-01-fase-7.test.ts` | S06/S22 dibalik: `placed(r) === 0` |
+| `test/scoring/root-cause-03.test.ts` | Pool kosong, bukan seluruh roster |
+| `test/ui/qa-regressions.test.ts` | Skenario ekspor "tidak layak" dipindah ke pemilik terkunci R5 |
+| `test/ui/hardening-01-fase-6.test.ts` | "perlu penyesuaian" dipindah ke pemilik terkunci R5 |
+| `test/ui/visual-01-charts.test.ts` | "ring < assigned" dipindah ke pemilik terkunci R5 |
+| `test/integration/generated-tasks-scoring.test.ts` | `pengujian` dinaikkan ke level 3 (fixture bermaksud menguji jalur usulan AI, bukan R3) |
+| `docs/STATUS.md` | Bagian ini |
+
+### T1.01.4 Tes yang membuktikan dua kondisi ticket
+
+`test/scoring/rules_r2_r3.test.ts` → `T-1.01 — R3 selection gate`:
+
+1. **Semua anggota di bawah level 3** → `primaryMemberId === ''`,
+   `alternativeMemberId === undefined`, semua sel `isEligible === false`,
+   `memberLoads` tetap nol, dan peringatan memuat "Belum ada anggota yang
+   memenuhi kemampuan minimum".
+2. **Ada anggota ≥ 3** → anggota yang gagal R3 tetap punya skor total **lebih
+   tinggi** (bukti R3 menyaring sebelum peringkat), tetapi `isEligible === false`
+   dan bukan pemilik; hanya anggota yang memenuhi syarat yang layak dan dipilih;
+   tidak ada peringatan R3.
+3. Pemeringkatan normal tetap berjalan bila beberapa anggota lolos R3 (skor
+   tertinggi menang, yang lain menjadi alternatif).
+4. R5 tetap: tugas terkunci mempertahankan pemilik yang gagal R3.
+
+Catatan fixture: dengan N anggota dan total jam H, ideal = H/N dan batas R2 =
+1,25·H/N. Satu tugas 1 jam untuk dua anggota menghasilkan batas 0,625 jam
+sehingga **R2**, bukan R3, yang menghalangi. Tes di atas karena itu memakai dua
+tugas 1 jam (ideal 1 jam, batas 1,25 jam) agar satu-satunya aturan yang gagal
+adalah R3.
+
+### T1.01.5 Hasil verifikasi (nyata, dijalankan ulang)
+
+| Gerbang | Perintah | Hasil |
+|---|---|---|
+| Tes R3 | `npx vitest run test/scoring/rules_r2_r3.test.ts` | **29 lulus** |
+| Scoring | `npx vitest run test/scoring` | **362 lulus** (16 berkas) |
+| UI | `npx vitest run test/ui` | **227 lulus** (13 berkas) |
+| TypeScript | `npx tsc --noEmit` | **exit 0** |
+| Lint | `npx eslint .` | **exit 0**, 0 error (31 warning lama, tidak terkait) |
+| Full Tests | `npx vitest run` | **1114 lulus / 21 skip** (1135; 62 berkas lulus, 3 skip) |
+| Build | `npm run build` | **exit 0** |
+
+Tidak ada tes yang dihapus untuk membuat gerbang lulus. Tes yang mengunci
+fallback **dibalik** (asersi lama → asersi baru yang berlawanan) dan diberi
+komentar T-1.01 yang menjelaskan sebabnya.
+
+### T1.01.6 Konflik dengan PRD v0.3 — wajib diperbaiki pemilik PRD
+
+PRD v0.3 masih **mewajibkan** fallback yang kini dihapus. Kode dan PRD sekarang
+berlawanan; atas keputusan pengguna, **kode mengikuti ticket** dan PRD harus
+diamandemen:
+
+| Lokasi PRD | Teks sekarang | Bertentangan dengan |
+|---|---|---|
+| §8.2 R3, baris 799 | "Jika tidak ada kandidat yang memenuhi R3, sistem tetap memberikan rekomendasi terbaik disertai peringatan bahwa tidak ada kandidat yang cocok." | T1.01.2 butir 1–2 |
+| §8.3, baris 265 | "Rekomendasi **fallback R3** … sistem tetap menampilkan rekomendasi terbaik disertai peringatan" | T1.01.2 butir 2 |
+| §8.3, baris 844 | "Rekomendasi fallback R3 tetap ditampilkan sebagai saran terbaik, tetapi tidak dianggap sebagai kandidat yang memenuhi R3 …" | T1.01.2 butir 2 |
+| Tabel 7.7.1 S06, baris 1570 | "R3 tidak menemukan kandidat; rekomendasi terbaik + peringatan." | S06 kini: tanpa pemilik + peringatan |
+| Tabel 7.7.2 S07/S22, baris 1571 & 1594 | "Tidak ada kandidat R3; peringatan R3 …" dengan rekomendasi terbaik | S07/S22 kini: tanpa pemilik + peringatan |
+
+Usulan amandemen (satu kalimat pengganti untuk kelima tempat): *"Jika tidak ada
+anggota dengan skill wajib pada level minimal 3, tugas tidak memperoleh
+penanggung jawab dan sistem menampilkan peringatan 'Belum ada anggota yang
+memenuhi kemampuan minimum'. Rekomendasi terbaik tidak ditampilkan."* Konsekuensi
+susulan untuk §8.3: tidak ada lagi penugasan yang berasal dari "fallback R3",
+sehingga butir 3 di baris 265 dapat dihapus atau diganti dengan penjelasan
+tentang pengecualian R4/R5.
+
+### T1.01.7 Batasan yang dipatuhi
+
+Tidak mengubah rumus/bobot skor, R1, R2, R4, R5, database, API, integrasi AI,
+UI, maupun data contoh. Tidak ada refactor di luar R3: perubahan pada
+`assign.ts` hanya menghapus cabang fallback dan memisahkan peringatan.
+
+## T-3.03 — Dropdown "Tindakan lainnya" tertutup kartu berikutnya
+
+Tanggal sesi: 2026-12-04. PRD FR-08/FR-09, Fase 3. Bug dropdown pada kartu
+hasil pembagian tugas di halaman Matriks Rekomendasi.
+
+### T3.03.1 Penyebab (diukur di halaman nyata, bukan dugaan)
+
+Panel menu memakai `absolute left-0 top-full z-10` **di dalam** kartu. Ada dua
+hal yang membuatnya mustahil menang:
+
+1. **`.surface-card` adalah stacking context.** Utility itu (`app/globals.css`)
+   berisi `position: relative` dan `backdrop-filter: blur(...)`. Stacking
+   context baru membuat seluruh `z-index` di dalam kartu hanya berlaku antar
+   tetangga **di dalam kartu itu**. Kartu berikutnya adalah **sibling** yang
+   dicat setelahnya, jadi `z-10` di dalam kartu tidak akan pernah naik di
+   atasnya, berapa pun nilainya. Ini sebab utamanya — bukan kekurangan angka
+   `z-index`, melainkan tempat `z-index` itu berada.
+2. **`document.body` memakai `overflow-x: clip`.** `clip` tetap dianggap scroll
+   container, sehingga `position: fixed` pun ikut terpotong olehnya. Jadi
+   sekadar mengganti `absolute` → `fixed` di dalam kartu tidak cukup.
+
+Bukti pengukuran (Chromium headless, halaman `/p/uji/result` yang dirender
+nyata, data `/api/recommend` dipenuhi dari fixture lewat request interception —
+tidak ada data produksi yang disentuh):
+
+| Ukuran | Sebelum | Sesudah |
+|---|---|---|
+| Panel menu (top–bottom) | 491 – 656 | 514 – 679 |
+| Kartu berikutnya mulai | 563 | — (tidak relevan) |
+| `elementFromPoint` di tengah item terakhir | `<p>` "DIREKOMENDASIKAN KEPADA" **milik kartu berikutnya** | `<button>` "Kunci tugas" **milik menu** |
+| Item terlihat utuh | 1 dari 3 ("Pecah tugas" & "Kunci tugas" tertutup) | 3 dari 3 |
+
+Screenshot sebelum: `/tmp/t303/before-desktop.png` (menu terpotong di batas
+kartu, "Pecah tugas" tidak terlihat). Sesudah:
+`/tmp/t303/desktop-menu-open.png` dan `/tmp/t303/mobile-menu-open.png`.
+
+### T3.03.2 Perbaikan
+
+Mekanisme portal **sudah tersedia** di proyek: `react-dom` (dipakai React 19
+yang sudah menjadi dependensi), sehingga `createPortal` dipakai tanpa menambah
+library apa pun.
+
+1. Panel menu dipindah ke `createPortal(..., document.body)` dan diberi
+   `position: fixed` + `z-50`. `fixed` melepaskannya dari stacking context
+   kartu; `z-50` menyamakannya dengan satu-satunya lapisan overlay lain di
+   aplikasi (radial sidebar), yang memang berada di atas seluruh halaman.
+   Karena `document.body` yang `overflow-x: clip` masih memotong elemen
+   `fixed`, posisi panel dihitung dari `getBoundingClientRect()` trigger dan
+   dijepit ke dalam viewport — panel tidak pernah butuh keluar dari viewport,
+   jadi tidak ada yang terpotong.
+2. **Pemicu tetap `<details>`/`<summary>` native** supaya menu tetap berfungsi
+   tanpa JavaScript. Satu detail penting: React menerapkan kembali nilai `open`
+   setelah `onToggle`, sehingga menutup menu lewat state saja akan
+   meninggalkan `<details>` tetap terbuka di DOM dan toggle native tidak akan
+   pernah bisa membuka lagi. Karena itu handler menulis balik
+   `details.open = details.open`.
+3. **Tiga cara menutup**, semuanya diuji di browser:
+   - memilih item (`setMenuOpen(false)` sebelum aksi dijalankan),
+   - klik di luar (`pointerdown` capture; klik di dalam panel atau pada trigger
+     tidak menutup),
+   - tombol `Escape` (capture phase, `preventDefault`, fokus dikembalikan ke
+     trigger).
+4. **Tidak menggeser kartu**: panel `fixed` tidak mengambil ruang layout. Diukur
+   dengan membuka menu tanpa scroll sama sekali: `dTop/dLeft/dW/dH` keempat
+   kartu = 0, `window.scrollY` tetap 0, `scrollWidth == clientWidth`.
+5. **Ikut posisi trigger** saat halaman digulir atau viewport diubah ukuran
+   (`scroll` capture + `resize`), dan menempatkan diri di atas trigger bila
+   ruang bawah tidak cukup. Diukur: panel 514 = trigger bottom 476 + 4 + 34.
+6. **Isi menu tidak berubah**: "Terima rekomendasi", "Pecah tugas", "Kunci
+   tugas", masing-masing dengan `role="menuitem"`.
+7. **Mobile**: lebar dibatasi `w-44 max-w-[calc(100vw-2rem)]` dan dijepit ke
+   viewport; pada 390px panel berada di 28–204px tanpa overflow horizontal.
+
+### T3.03.3 Bug lain yang ditemukan saat verifikasi (dan diperbaiki)
+
+"Pecah tugas" ternyata **tidak melakukan apa pun di tampilan ringkasan**:
+panel pemecahan dirender di dalam cabang `{view === 'matriks' && ...}`, jadi
+menekan "Pecah tugas" pada kartu (yang hanya ada di tampilan ringkasan)
+menyimpan state yang tidak pernah dirender. Ini bug lama, bukan akibat
+T-3.03, dan tidak dapat ditemukan tanpa menjalankan aplikasinya.
+
+Perbaikan: blok panel `splitParentId && ...` dipindah keluar dari cabang
+matriks sehingga dirender di kedua tampilan. Pemindahan murni — isi blok tidak
+diubah satu baris pun (diverifikasi dengan diff yang hanya menunjukkan
+perpindahan). Sekarang membuka menu lalu memilih "Pecah tugas" memunculkan
+`[data-testid="split-panel"]`.
+
+### T3.03.4 Berkas yang diubah (2 berkas kode + 2 berkas tes + dokumen ini)
+
+| Berkas | Perubahan |
+|---|---|
+| `components/recommendations/result-dashboard.tsx` | Panel menu dipindah ke portal `fixed z-50`, posisi diukur, penutupan Escape/klik-luar/pilih-item |
+| `app/p/[code]/result/result-client.tsx` | Panel "Pecah tugas" dipindah keluar dari cabang `view === 'matriks'` (perbaikan T3.03.3) |
+| `test/ui/t-3-03-menu-overlay.test.ts` | **Baru**, 8 tes regresi |
+| `test/ui/t-3-02-task-card-conditions.test.ts` | 3 asersi item menu dibaca dari blok menu komponen, karena panel kini portal yang hanya ada saat terbuka |
+| `docs/STATUS.md` | Bagian ini |
+
+Tidak ada perubahan pada mesin skor, R1–R5, logika pembagian tugas, desain
+kartu, atau daftar pilihan menu.
+
+### T3.03.5 Hasil pengujian
+
+| Gerbang | Perintah | Hasil |
+|---|---|---|
+| Tes baru T-3.03 | `npx vitest run test/ui/t-3-03-menu-overlay.test.ts` | **8 lulus** |
+| Kartu T-3.02 + T-3.03 | `npx vitest run test/ui/t-3-02-task-card-conditions.test.ts test/ui/t-3-03-menu-overlay.test.ts` | **18 lulus** |
+| TypeScript | `npx tsc --noEmit` | **exit 0** |
+| Lint | `npx eslint .` | **exit 0**, 0 error (31 warning lama) |
+| Full Tests | `npx vitest run` | **1122 lulus / 21 skip** (1143; 63 berkas lulus, 3 skip) |
+| Build | `npm run build` | **exit 0** |
+
+Catatan metodologis: vitest di proyek ini berjalan di environment `node` tanpa
+DOM renderer, jadi klik-untuk-membuka tidak dapat diuji di unit test. Tes baru
+karena itu mengunci **struktur** yang mencegah bug kembali (portal ke
+`document.body`, `fixed` bukan `absolute`, `z-50`, pengukuran via
+`getBoundingClientRect`, listener `scroll`/`resize`/`pointerdown`/`keydown`
+beserta pembersihannya), sedangkan **perilaku interaktif** diverifikasi di
+browser nyata dan hasilnya dicatat di T3.03.1/T3.03.2 di atas. Tidak ada
+handle DOM fiktif yang dibuat-buat.
+
+### T3.03.6 Verifikasi browser (ringkas, dari `/tmp/final-verify.txt`)
+
+| Kriteria | Desktop 1400px | Mobile 390px |
+|---|---|---|
+| Semua item di atas kartu lain | ya (3/3 `onTop`) | ya (3/3 `onTop`) |
+| Seluruh pilihan terlihat | 3 item | 3 item |
+| Tidak terpotong container | `fixed`, di dalam viewport | `fixed`, di dalam viewport |
+| Tidak menggeser kartu | delta 0 pada semua kartu | delta 0 |
+| Klik pilihan menutup menu | ya | ya |
+| Klik di luar menutup menu | ya | ya |
+| Escape menutup menu | ya | ya |
+| Posisi panel vs trigger | 514 = 476 + 38 | 517 = 469 + 48 |
+| Overflow horizontal | tidak ada | tidak ada |

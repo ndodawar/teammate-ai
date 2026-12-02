@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence, useScroll, useTransform } from 'framer-motion';
@@ -14,9 +14,12 @@ import {
   RevealOnce,
   useSectionProgress,
 } from '@/components/motion/reveal';
+import { gsap } from 'gsap';
 import { Reveal } from '@/components/motion/scroll-reveal';
 import { DURATION, EASE, SCROLL } from '@/lib/motion/tokens';
 import { PinnedStory } from '@/components/motion/pinned-story';
+import { TextScramble } from '@/components/motion/text-scramble';
+import { ShareProjectLink } from '@/components/ui/share-project-link';
 import {
   ButtonLink,
   DateField,
@@ -78,6 +81,19 @@ const SCORE_ROWS = [
 export default function Home() {
   const [title, setTitle] = useState('');
   const [deadline, setDeadline] = useState('');
+  /*
+   * T-6.09 — optional project context for AI task-template generation.
+   *
+   * Both are optional: the project can still be created with nothing but a title
+   * and a deadline, exactly as before. They exist so the generator has something
+   * to work with besides a course name, and so a project that really does not use
+   * a database is not given database tasks by default.
+   *
+   * `technologies` is a comma-separated string in the UI and an array on the wire:
+   * the schema bounds it to 12 labels of 40 characters.
+   */
+  const [description, setDescription] = useState('');
+  const [technologies, setTechnologies] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successData, setSuccessData] = useState<{
@@ -117,7 +133,17 @@ export default function Home() {
       const res = await fetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: title.trim(), deadline }),
+        body: JSON.stringify({
+          title: title.trim(),
+          deadline,
+          // Omitted when blank so the API stores NULL, which the generator reads
+          // as "not specified" rather than "none".
+          description: description.trim() === '' ? null : description.trim(),
+          technologies: technologies
+            .split(',')
+            .map((label) => label.trim())
+            .filter((label) => label.length > 0),
+        }),
       });
 
       const json = await res.json();
@@ -176,6 +202,10 @@ export default function Home() {
             setTitle={setTitle}
             deadline={deadline}
             setDeadline={setDeadline}
+            description={description}
+            setDescription={setDescription}
+            technologies={technologies}
+            setTechnologies={setTechnologies}
             loading={loading}
             error={error}
             clearFieldError={(field) =>
@@ -279,7 +309,7 @@ function SectionRail() {
               />
               <span
                 className={`font-mono text-[10.5px] tracking-[0.06em] uppercase transition-colors duration-200 ${
-                  current ? 'text-ink' : 'text-fog group-hover:text-muted'
+                  current ? 'text-ink' : 'text-quiet group-hover:text-muted'
                 }`}
               >
                 {section.label}
@@ -313,6 +343,10 @@ function Hero({
   setTitle,
   deadline,
   setDeadline,
+  description,
+  setDescription,
+  technologies,
+  setTechnologies,
   loading,
   error,
   clearFieldError,
@@ -324,6 +358,12 @@ function Hero({
   setTitle: (v: string) => void;
   deadline: string;
   setDeadline: (v: string) => void;
+  /** T-6.09: optional context, used only by AI task-template generation. */
+  description: string;
+  setDescription: (v: string) => void;
+  /** Comma-separated in the UI; the API turns it into a bounded array. */
+  technologies: string;
+  setTechnologies: (v: string) => void;
   loading: boolean;
   error: string | null;
   /** Drops the current error when the user edits the field it refers to. */
@@ -341,6 +381,35 @@ function Hero({
   const titleY = useTransform(progress, [0, 1], [0, reduced ? 0 : -26]);
   const visualY = useTransform(progress, [0, 1], [0, reduced ? 0 : 18]);
 
+  useEffect(() => {
+    if (reduced) return;
+    const el = ref.current;
+    if (!el) return;
+
+    const ctx = gsap.context(() => {
+      const copyElements = el.querySelectorAll('.home-hero-copy > *');
+      const panel = el.querySelector('.home-hero-copy + div');
+
+      if (copyElements.length > 0) {
+        gsap.fromTo(
+          copyElements,
+          { opacity: 0, y: 20 },
+          { opacity: 1, y: 0, duration: 0.7, stagger: 0.12, ease: 'power2.out', clearProps: 'all' }
+        );
+      }
+
+      if (panel) {
+        gsap.fromTo(
+          panel,
+          { opacity: 0, scale: 0.96, y: 24 },
+          { opacity: 1, scale: 1, y: 0, duration: 0.8, delay: 0.2, ease: 'power2.out', clearProps: 'all' }
+        );
+      }
+    }, el);
+
+    return () => ctx.revert();
+  }, [reduced, ref]);
+
   return (
     <section
       id="atas"
@@ -348,6 +417,7 @@ function Hero({
       data-sc-act="flow"
       suppressHydrationWarning
       className="home-hero mx-auto grid w-full max-w-[1240px] grid-cols-1 items-start gap-y-7 px-6 pt-7 pb-12 sm:px-8 sm:pt-10 lg:grid-cols-12 lg:gap-x-16 lg:gap-y-0 lg:pt-20 lg:pb-24 lg:px-16"
+      style={{ opacity: 1 }}
     >
       {/* T-5.17: the hero is a stack of independent planes (hero-depth.md).
           Four surfaces move at four rates while the copy rides at 1x, so the
@@ -621,6 +691,45 @@ function Hero({
                       )}
                     </div>
 
+                    {/* T-6.09 — optional context. Marked as clearly optional: a
+                        mandatory field here would raise the bar for creating a
+                        project, which the PRD never asked for. */}
+                    <div className="space-y-1.5">
+                      <label htmlFor="description" className={FIELD_LABEL}>
+                        Deskripsi proyek <span className="text-muted">(opsional)</span>
+                      </label>
+                      <textarea
+                        id="description"
+                        rows={3}
+                        maxLength={600}
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        placeholder="Apa yang dibangun? Contoh: sistem informasi akademik untuk mengelola KRS, nilai, dan jadwal kuliah."
+                        className={`${FIELD} min-h-[76px] py-2.5`}
+                      />
+                      <p className="text-[11px] leading-relaxed text-muted">
+                        Dipakai untuk menyusun usulan tugas yang sesuai dengan proyek ini.
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="technologies" className={FIELD_LABEL}>
+                        Teknologi <span className="text-muted">(opsional)</span>
+                      </label>
+                      <input
+                        id="technologies"
+                        type="text"
+                        maxLength={500}
+                        value={technologies}
+                        onChange={(e) => setTechnologies(e.target.value)}
+                        placeholder="Contoh: Next.js, PostgreSQL, Tailwind"
+                        className={`${FIELD} h-11`}
+                      />
+                      <p className="text-[11px] leading-relaxed text-muted">
+                        Pisahkan dengan koma. Kosongkan jika belum ditentukan.
+                      </p>
+                    </div>
+
                     <motion.button
                       type="submit"
                       disabled={loading}
@@ -710,6 +819,12 @@ function Hero({
                       </dd>
                     </div>
                   </dl>
+
+                  {/* T-6.07 / FR-01: the project link was computed but never
+                      shown. It is the leader's only way to hand the project to
+                      members (PRD US-01, journey step 4), so it belongs on the
+                      success panel itself, above the navigation CTA. */}
+                  <ShareProjectLink code={successData.code} variant="panel" />
 
                   <Link
                     href={successData.link}
@@ -862,7 +977,7 @@ function FormulaPlate({ reduced }: { reduced: boolean }) {
               viewport={{ once: true, amount: 0.6 }}
               transition={{ duration: 0.78, ease: EASE.outSoft, delay: 0.3 + i * 0.06 }}
             />
-            <span className="block font-mono text-[10px] tabular-nums text-fog">{row.k}</span>
+            <span className="block font-mono text-[10px] tabular-nums text-quiet">{row.k}</span>
           </div>
         ))}
       </div>
@@ -1063,10 +1178,10 @@ function KomposisiSkor() {
             </MaskLine>
             <h2 className="heading max-w-[24ch] text-[clamp(1.75rem,3.2vw,2.5rem)] text-ink">
               <MaskLine className="heading" delay={0.06}>
-                Empat bobot yang
+                <TextScramble text="Empat bobot yang" duration={700} delay={100} />
               </MaskLine>
               <MaskLine className="heading" delay={0.14}>
-                berjumlah tepat <span className="accent-word">satu</span>
+                berjumlah tepat <span className="accent-word"><TextScramble text="satu" duration={500} delay={400} /></span>
               </MaskLine>
             </h2>
             <p className="max-w-[46ch] text-[13.5px] leading-relaxed text-muted">
@@ -1119,16 +1234,13 @@ function KomposisiSkor() {
                   {runningTotals.map((value, index) => (
                     <span
                       key={value}
-                      /* `--next` is the following numeral's window. The last one
-                         gets 2, past the end of the act, so its outgoing ramp
-                         never opens and 1,00 holds. */
                       className="home-ledger-total col-start-1 row-start-1"
                       style={{
                         ['--at' as string]: String(windows[index]),
                         ['--next' as string]: String(windows[index + 1] ?? 2),
                       }}
                     >
-                      {formatWeight(value)}
+                      <TextScramble text={formatWeight(value)} duration={500} delay={600 + index * 150} />
                     </span>
                   ))}
                 </p>
@@ -1144,7 +1256,7 @@ function KomposisiSkor() {
 
           {/* The ledger plate. One row per component, in the formula's order. */}
           <div className="lg:col-span-7">
-            <div className="home-ledger-plate overflow-hidden rounded-[var(--radius-card)] bg-card shadow-[0_1px_2px_rgba(11,18,32,0.04),0_18px_44px_-28px_rgba(11,18,32,0.35),inset_0_0_0_1px_var(--line)]">
+            <div className="home-ledger-plate surface-card glass-rim overflow-hidden rounded-[var(--radius-card)]">
               {SCORE_ROWS.map((row, i) => (
                 <div
                   key={row.k}
@@ -1186,7 +1298,7 @@ function KomposisiSkor() {
                       className="home-ledger-weight text-[12.5px] tabular-nums text-muted"
                       data-numeric
                     >
-                      {row.w}
+                      <TextScramble text={row.w} duration={500} delay={600 + i * 120} />
                     </span>
                   </div>
                 </div>
@@ -1195,7 +1307,7 @@ function KomposisiSkor() {
               {/* The total row. It is the last thing to arrive and it is the
                   only row with a heavier rule above it, so the ledger reads as
                   a sum rather than as a fifth component. */}
-              <div className="flex items-baseline justify-between gap-4 bg-mist px-6 py-4 shadow-[inset_0_1px_0_var(--line-strong)]">
+              <div className="flex items-baseline justify-between gap-4 bg-[var(--glass-inset)] px-6 py-4 shadow-[inset_0_1px_0_var(--line-strong)]">
                 <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-muted">
                   Jumlah
                 </span>

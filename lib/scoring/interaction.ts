@@ -348,11 +348,12 @@ export interface ExportRow {
   /**
    * FR-08 / FR-09 / T-FINAL-QA-01: the eligibility verdict for `primary`.
    *
-   * The matrix and the task cards label an owner "gugur R3" when the engine
-   * assigned them as a best-effort fallback (`isEligible: false`), but the export
-   * had no field for that verdict, so the same member was written to the CSV as
-   * an ordinary "Penanggung Jawab". A reader of the export then saw a valid
-   * assignment where the screen said the rules were not met.
+   * The matrix and the task cards label an owner "gugur" when the engine kept
+   * them with `isEligible: false` (since T-1.01 only possible through a locked,
+   * R5 task), but the export had no field for that verdict, so the same member
+   * was written to the CSV as an ordinary "Penanggung Jawab". A reader of the
+   * export then saw a valid assignment where the screen said the rules were not
+   * met.
    *
    * Optional so existing callers keep compiling; when it is absent the export
    * writes the empty string rather than claiming either verdict.

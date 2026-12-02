@@ -69,23 +69,23 @@ describe('T-FIX-MATRIX-01: 2 anggota, 1 tugas 2 jam, batas R2 1,25 jam', () => {
 
   it('says why, with the effort and the cap as numbers', () => {
     const { result } = screenshotCase();
-    const warning = result.warnings.find((w) => w.code === 'r2_no_candidate');
-    expect(warning, 'no r2_no_candidate warning emitted').toBeDefined();
-    expect(warning?.detail).toMatchObject({
-      taskHours: 2,
-      idealLoad: 1,
-      capHours: 1.25,
-      exceedsCapAlone: true,
-    });
-    // The message quotes the numbers, not just a rule name.
-    expect(warning?.message).toContain('2 jam');
-    expect(warning?.message).toContain('1.25 jam');
+    /*
+     * T-1.01: in this fixture every member is below skill level 3, so R3 is the
+     * rule that blocks the task. The task-level warning is the R3 one, which
+     * says the minimum ability is missing; no R2 sentence about a cap the user
+     * cannot act on is invented on top of it.
+     */
+    const warning = result.warnings.find((w) => w.code === 'r3_no_candidate');
+    expect(warning, 'no r3_no_candidate warning emitted').toBeDefined();
+    expect(warning?.message).toContain('level minimal 3');
+    expect(warning?.message).toContain('pengujian');
   });
 
   it('still emits the R3 warning separately, so R3 is not confused with R2', () => {
     const { result } = screenshotCase();
     expect(result.warnings.some((w) => w.code === 'r3_no_candidate')).toBe(true);
-    expect(result.warnings.some((w) => w.code === 'r2_no_candidate')).toBe(true);
+    // R2 is not claimed for a pool that R3 already emptied.
+    expect(result.warnings.some((w) => w.code === 'r2_no_candidate')).toBe(false);
   });
 });
 
@@ -127,9 +127,14 @@ describe('T-FIX-MATRIX-01: menambah anggota tidak memperbaiki, cap justru mengec
 
 describe('T-FIX-MATRIX-01: 2 anggota, 2 subtugas masing-masing 1 jam', () => {
   it('places both subtasks inside the R2 cap', () => {
+    /*
+     * T-1.01: these members must reach skill level 3, otherwise R3 (not R2) is
+     * the rule that blocks the task and the test would prove nothing about the
+     * cap. The point of the case is that two 1-hour pieces DO fit 1.25 hours.
+     */
     const members = [
-      member({ id: 'a', capacity: 8, skills: { pengujian: 2 } }),
-      member({ id: 'b', capacity: 8, skills: { pengujian: 1 } }),
+      member({ id: 'a', capacity: 8, skills: { pengujian: 3 } }),
+      member({ id: 'b', capacity: 8, skills: { pengujian: 4 } }),
     ];
     const tasks = [
       task({ id: 's1', title: 'Sub 1', estimated_hours: 1, required_skills: ['pengujian'] }),
@@ -151,8 +156,8 @@ describe('T-FIX-MATRIX-01: 2 anggota, 2 subtugas masing-masing 1 jam', () => {
 
   it('recomputes scores from the new subtask rows, not the original task', () => {
     const members = [
-      member({ id: 'a', capacity: 8, skills: { pengujian: 2 } }),
-      member({ id: 'b', capacity: 8, skills: { pengujian: 1 } }),
+      member({ id: 'a', capacity: 8, skills: { pengujian: 3 } }),
+      member({ id: 'b', capacity: 8, skills: { pengujian: 4 } }),
     ];
     const tasks = [
       task({ id: 's1', estimated_hours: 1, required_skills: ['pengujian'] }),
@@ -172,8 +177,8 @@ describe('T-FIX-MATRIX-01: 2 anggota, 2 subtugas masing-masing 1 jam', () => {
   });
 });
 
-describe('T-FIX-MATRIX-01: R3 fallback and R2 are never confused', () => {
-  it('offers the best member with an R3 warning when nobody reaches level 3', () => {
+describe('T-FIX-MATRIX-01: nobody reaches level 3 (T-1.01)', () => {
+  it('leaves the task unassigned instead of offering a member under level 3', () => {
     const members = [
       member({ id: 'low', capacity: 20, skills: { pengujian: 2 } }),
       member({ id: 'lower', capacity: 20, skills: { pengujian: 1 } }),
@@ -187,14 +192,15 @@ describe('T-FIX-MATRIX-01: R3 fallback and R2 are never confused', () => {
     const result = globalAssign(tasks, members, [], { cosineMap: flatCosine(tasks, members) });
 
     const assignment = result.assignments.find((a) => a.taskId === 't')!;
-    // PRD R3: a best-effort suggestion is still shown.
-    expect(assignment.primaryMemberId).toBe('low');
-    // But it is not a valid R3 candidate.
-    expect(assignment.scores.low.isEligible).toBe(false);
-    expect(result.warnings.some((w) => w.code === 'r3_no_candidate')).toBe(true);
-    // And it is not called a valid candidate anywhere.
-    const status = candidateStatus({ isPrimary: true, isAlternative: false, isEligible: false, rule: 'R3' });
-    expect(candidateStatusLabel(status)).toBe('utama');
+    // T-1.01: no owner at all — a member under level 3 is never recommended.
+    expect(assignment.primaryMemberId).toBe('');
+    expect(assignment.alternativeMemberId).toBeUndefined();
+    // Nobody is presented as a candidate either.
+    expect(Object.values(assignment.scores).every((s) => s.isEligible === false)).toBe(true);
+    // The warning explains it in user language.
+    const warning = result.warnings.find((w) => w.code === 'r3_no_candidate' && w.taskId === 't');
+    expect(warning).toBeDefined();
+    expect(warning?.message).toContain('Belum ada anggota yang memenuhi kemampuan minimum');
   });
 
   it('does not call an R2-excluded member a valid alternative', () => {

@@ -12,6 +12,11 @@ function stubClient(options: {
   project: QueryResult;
   list?: QueryResult;
   insert?: QueryResult;
+  /**
+   * T-6.08: the roster now also reads `member_skills` (one query for every
+   * member, not one per member) so the table can show what was actually saved.
+   */
+  skills?: QueryResult;
 }) {
   return {
     from: (table: string) => {
@@ -20,6 +25,16 @@ function stubClient(options: {
           select: () => ({
             eq: () => ({
               maybeSingle: async () => options.project,
+            }),
+          }),
+        };
+      }
+      if (table === 'member_skills') {
+        return {
+          select: () => ({
+            in: () => ({
+              // The route chains `.order(...)` last before awaiting.
+              order: async () => options.skills ?? { data: [], error: null },
             }),
           }),
         };
@@ -87,9 +102,11 @@ describe('FR-02 GET: memuat daftar anggota', () => {
     const json = await res.json();
 
     expect(res.status).toBe(200);
+    // T-6.08: the response is additive — `id`/`name` keep their meaning and
+    // `skills` is added so the roster can show what was saved.
     expect(json).toEqual([
-      { id: 'm1', name: 'Rani' },
-      { id: 'm2', name: 'Budi' },
+      { id: 'm1', name: 'Rani', skills: [] },
+      { id: 'm2', name: 'Budi', skills: [] },
     ]);
   });
 
@@ -150,7 +167,82 @@ describe('FR-02 GET: memuat daftar anggota', () => {
     });
 
     const reloaded = await (await getRequest()).json();
-    expect(reloaded).toEqual([{ id: 'm1', name: 'Rani' }]);
+    expect(reloaded).toEqual([{ id: 'm1', name: 'Rani', skills: [] }]);
+  });
+});
+
+/*
+ * T-6.08 / FR-03 — the roster must carry the skills, and must carry them in the
+ * order the profile screen renders. Without this, "after saving, the user sees
+ * the latest data" could only be asserted, not checked.
+ */
+describe('T-6.08 GET: kelas keterampilan pada daftar anggota', () => {
+  it('menyertakan skill tiap anggota, dikelompokkan per member_id', async () => {
+    mockClient = stubClient({
+      project: OK_PROJECT,
+      list: {
+        data: [
+          { id: 'm1', name: 'Rani', capacity: 12, note: 'frontend' },
+          { id: 'm2', name: 'Budi', capacity: 8, note: null },
+        ],
+        error: null,
+      },
+      skills: {
+        data: [
+          { member_id: 'm1', skill_name: 'Pemrograman Frontend', skill_level: 5, interest_level: 4 },
+          { member_id: 'm1', skill_name: 'Dokumentasi', skill_level: 2, interest_level: 5 },
+          { member_id: 'm2', skill_name: 'Penelitian', skill_level: 4, interest_level: 4 },
+        ],
+        error: null,
+      },
+    });
+
+    const res = await getRequest();
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json).toHaveLength(2);
+
+    // Rani keeps both skills, in insertion order.
+    expect(json[0].skills).toEqual([
+      { skill_name: 'Pemrograman Frontend', skill_level: 5, interest_level: 4 },
+      { skill_name: 'Dokumentasi', skill_level: 2, interest_level: 5 },
+    ]);
+    expect(json[0].name).toBe('Rani');
+    expect(json[0].capacity).toBe(12);
+
+    // Budi gets only his own — skills never leak across members.
+    expect(json[1].skills).toEqual([
+      { skill_name: 'Penelitian', skill_level: 4, interest_level: 4 },
+    ]);
+  });
+
+  it('member tanpa skill mendapat array kosong, bukan undefined', async () => {
+    mockClient = stubClient({
+      project: OK_PROJECT,
+      list: { data: [{ id: 'm1', name: 'Rani' }], error: null },
+      skills: { data: [], error: null },
+    });
+
+    const json = await (await getRequest()).json();
+
+    expect(json[0].skills).toEqual([]);
+  });
+
+  it('kegagalan query skills tidak mengosongkan daftar anggota (FR-02 tetap jalan)', async () => {
+    mockClient = stubClient({
+      project: OK_PROJECT,
+      list: { data: [{ id: 'm1', name: 'Rani' }], error: null },
+      skills: { data: null, error: { code: '42P01', message: 'relation does not exist' } },
+    });
+
+    const res = await getRequest();
+    const json = await res.json();
+
+    // Degraded, not lost: the members are still returned.
+    expect(res.status).toBe(200);
+    expect(json).toEqual([{ id: 'm1', name: 'Rani' }]);
+    expect(JSON.stringify(json)).not.toContain('relation');
   });
 });
 

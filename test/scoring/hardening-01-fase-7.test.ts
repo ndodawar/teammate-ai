@@ -144,9 +144,10 @@ describe('FASE 7 — S01-S20 sesuai tabel PRD 7.7.1', () => {
     const r = run(tasks, members);
 
     expect(r.warnings.some((w) => w.code === 'r3_no_candidate')).toBe(true);
-    // Rekomendasi terbaik tetap diberikan, tetapi tidak satu pun layak.
-    expect(placed(r)).toBeGreaterThan(0);
+    // T-1.01: tidak ada penanggung jawab, dan tidak satu pun cell dianggap layak.
+    expect(placed(r)).toBe(0);
     for (const a of r.assignments) {
+      expect(a.primaryMemberId).toBe('');
       for (const cell of Object.values(a.scores)) expect(cell.isEligible).toBe(false);
     }
   });
@@ -402,14 +403,16 @@ describe('FASE 7 — S21-S24 sesuai tabel PRD 7.7.2', () => {
     expect(r.warnings.some((w) => w.code === 'r2_no_candidate')).toBe(true);
   });
 
-  it('S22 Tidak ada kandidat R3: saran terbaik + peringatan, tidak dianggap layak', () => {
+  it('S22 Tidak ada kandidat R3: tanpa penanggung jawab, peringatan R3 (T-1.01)', () => {
     const members = Array.from({ length: 4 }, (_, i) => m(`m${i}`, { skills: { [SKILL]: 2 } }));
     const tasks = Array.from({ length: 4 }, (_, i) => t(`t${i}`, 2));
     const r = run(tasks, members);
 
     expect(r.warnings.some((w) => w.code === 'r3_no_candidate')).toBe(true);
-    expect(placed(r)).toBeGreaterThan(0);
+    // T-1.01: a member below level 3 is never recommended, so nothing is placed.
+    expect(placed(r)).toBe(0);
     for (const a of r.assignments) {
+      expect(a.primaryMemberId).toBe('');
       for (const cell of Object.values(a.scores)) expect(cell.isEligible).toBe(false);
     }
   });

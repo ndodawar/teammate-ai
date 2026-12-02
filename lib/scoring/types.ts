@@ -90,7 +90,8 @@ export interface AssignmentResult {
   /**
    * Task-level warnings surfaced to the user (T-6.09):
    *  - `r3_no_candidate`: nobody has a required skill at level >= 3, so the
-   *    best-effort member is recommended WITH a warning (PRD 8.2 R3).
+   *    task is left UNASSIGNED. Since T-1.01 there is no best-effort fallback
+   *    owner for this rule, even though PRD 8.2 R3 still describes one.
    *  - `r2_no_candidate`: everyone would exceed 1.25 x ideal load, so the task
    *    is left unassigned rather than silently overloaded (PRD 8.2 R2).
    *  - `r2_locked_overload`: a LOCKED task already pushes its owner over the

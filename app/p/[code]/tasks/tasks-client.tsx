@@ -7,6 +7,7 @@ import { taskSchema } from '@/lib/validation';
 import { SKILL_TAXONOMY } from '@/lib/scoring/types';
 import { DURATION, EASE } from '@/lib/motion/tokens';
 import { WorkspaceShell } from '@/components/ui/workspace-shell';
+import { ShareProjectLink } from '@/components/ui/share-project-link';
 import { RevealGroup, RevealItem } from '@/components/motion/reveal';
 import {
   Button,
@@ -27,6 +28,16 @@ import {
   type TaskItem,
   type TemplateDraftItem,
 } from './task-draft';
+import {
+  emptyProposal,
+  isValidProposalHours,
+  proposalToPayload,
+  proposalsFromGenerated,
+  reviewListStatus,
+  toggleProposalSkill,
+  validateProposal,
+  type TaskProposal,
+} from './task-proposal';
 
 /*
  * Route `/p/[code]/tasks` — task management (FR-04/FR-05) plus AI analysis
@@ -48,6 +59,28 @@ export default function TasksClient({ code }: { code: string }) {
 
   const [templateDrafts, setTemplateDrafts] = useState<TemplateDraftItem[]>([]);
   const [templateLoading, setTemplateLoading] = useState(false);
+  /*
+   * T-6.09 — AI task-template generation.
+   *
+   * `proposals` is the review list: it holds AI suggestions AND rows the user
+   * added by hand, and NOTHING in it is a saved task. Saving happens only through
+   * `confirmProposal`, one row per explicit confirm, which is the interaction
+   * pattern this page already uses for the static template catalogue.
+   *
+   * `generationFallback` is separate state, not a message in `actionError`: a
+   * fallback is an expected outcome with an explanation, not a fault, and the task
+   * requires it to be presented clearly and never as AI output.
+   */
+  const [proposals, setProposals] = useState<TaskProposal[]>([]);
+  const [generating, setGenerating] = useState(false);
+  const [proposalSeq, setProposalSeq] = useState(0);
+  const [generationWarnings, setGenerationWarnings] = useState<string[]>([]);
+  const [generationFallback, setGenerationFallback] = useState<{
+    reason: string;
+    message: string;
+  } | null>(null);
+  const [proposalErrors, setProposalErrors] = useState<Record<string, string | null>>({});
+  const [savingProposalKey, setSavingProposalKey] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [savingTemplateId, setSavingTemplateId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -300,19 +333,153 @@ export default function TasksClient({ code }: { code: string }) {
     }
   }
 
-  const busy = templateLoading || analyzing;
+  /*
+   * T-6.09 — ask the server to generate proposals from the project's own context.
+   *
+   * Three outcomes, all handled explicitly:
+   *   mode:'ai'       -> proposals land in the review list, unsaved
+   *   mode:'fallback' -> nothing is proposed; the server's own sentence explains
+   *                      why and names the manual path. Never phrased as AI output.
+   *   non-200         -> a real error (network, bad code, server fault)
+   */
+  async function handleGenerateTemplates() {
+    setActionError(null);
+    setStatusMessage(null);
+    setGenerationFallback(null);
+    setGenerationWarnings([]);
+    setGenerating(true);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(code)}/tasks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'generate_templates' }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setActionError(json.error || 'Gagal membuat usulan template.');
+        return;
+      }
+
+      if (json?.mode === 'fallback') {
+        setGenerationFallback({
+          reason: String(json.reason ?? 'provider-unavailable'),
+          message: String(json.message ?? 'Tidak ada usulan tugas yang dibuat.'),
+        });
+        return;
+      }
+
+      const generated = Array.isArray(json?.tasks) ? json.tasks : [];
+      if (generated.length === 0) {
+        setGenerationFallback({
+          reason: 'invalid-output',
+          message: 'Tidak ada usulan tugas yang lolos validasi. Anda tetap bisa menambah tugas manual.',
+        });
+        return;
+      }
+
+      const next = proposalsFromGenerated(generated, `g${proposalSeq}`);
+      setProposalSeq((seq) => seq + 1);
+      setProposals((prev) => [...prev, ...next]);
+      if (Array.isArray(json?.warnings) && json.warnings.length > 0) {
+        setGenerationWarnings(json.warnings.map(String));
+      }
+      setStatusMessage(
+        `${next.length} usulan tugas dibuat dari konteks proyek. Periksa, ubah, atau hapus sebelum disimpan.`
+      );
+    } catch (cause) {
+      setActionError(errorMessage(cause, 'Terjadi kesalahan jaringan saat membuat usulan template.'));
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  /** Adds an empty editable row to the review list. Nothing is saved. */
+  function handleAddProposal() {
+    const key = `m${proposalSeq}`;
+    setProposalSeq((seq) => seq + 1);
+    setProposals((prev) => [...prev, emptyProposal(key)]);
+  }
+
+  /** Removes a proposal from the review list. Saved tasks are untouched. */
+  function handleRemoveProposal(key: string) {
+    setProposals((prev) => prev.filter((proposal) => proposal.key !== key));
+    setProposalErrors((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function updateProposal(key: string, patch: (proposal: TaskProposal) => TaskProposal) {
+    setProposals((prev) => prev.map((proposal) => (proposal.key === key ? patch(proposal) : proposal)));
+  }
+
+  /**
+   * Confirms ONE proposal into a real task.
+   *
+   * This is the only path from a proposal to the `tasks` table, and it runs only
+   * on an explicit click — "jangan menyimpan tugas sebelum pengguna mengonfirmasi".
+   * The server re-validates with `taskSchema`, so this client check is a courtesy,
+   * not the safety boundary.
+   */
+  async function handleConfirmProposal(proposal: TaskProposal) {
+    const validation = validateProposal(proposal, proposals);
+    if (!validation.ok) {
+      setProposalErrors((prev) => ({ ...prev, [proposal.key]: validation.reason }));
+      return;
+    }
+
+    setActionError(null);
+    setStatusMessage(null);
+    setSavingProposalKey(proposal.key);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(code)}/tasks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(proposalToPayload(proposal)),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setProposalErrors((prev) => ({
+          ...prev,
+          [proposal.key]: json.error || 'Gagal menyimpan tugas.',
+        }));
+        return;
+      }
+      setProposals((prev) => prev.filter((item) => item.key !== proposal.key));
+      setProposalErrors((prev) => {
+        const next = { ...prev };
+        delete next[proposal.key];
+        return next;
+      });
+      setStatusMessage(`Tugas "${proposal.title.trim()}" disimpan.`);
+      await loadTasks();
+    } catch (cause) {
+      setActionError(errorMessage(cause, 'Terjadi kesalahan jaringan saat menyimpan tugas.'));
+    } finally {
+      setSavingProposalKey(null);
+    }
+  }
+
+  const busy = templateLoading || analyzing || generating;
+  const reviewStatus = reviewListStatus(proposals);
 
   return (
     <WorkspaceShell
       code={code}
       actions={
-        <ButtonLink
-          href={`/p/${encodeURIComponent(code)}/result`}
-          variant="accent"
-          size="sm"
-        >
-          Matriks rekomendasi →
-        </ButtonLink>
+        <>
+          {/* T-6.07 / FR-01: reachable from every workspace page, so the leader
+              never has to go back to the home page to find the link. */}
+          <ShareProjectLink code={code} />
+          <ButtonLink
+            href={`/p/${encodeURIComponent(code)}/result`}
+            variant="accent"
+            size="sm"
+          >
+            Matriks rekomendasi →
+          </ButtonLink>
+        </>
       }
     >
       <main className="mx-auto w-full max-w-[1240px] flex-1 px-6 pb-20 sm:px-8 lg:px-16">
@@ -328,31 +495,34 @@ export default function TasksClient({ code }: { code: string }) {
               Kelola <span className="accent-word">tugas</span>
             </RevealItem>
             <RevealItem as="p" className="max-w-[58ch] text-[13.5px] leading-relaxed text-muted">
-              Tugas template dimuat dari katalog 11 tugas. Keterampilan dan bobot usaha diisi manual di
-              sini, atau disarankan lewat analisis AI yang tetap bisa Anda koreksi.
+              Usulan tugas dibuat dari judul, deskripsi, dan teknologi proyek ini — bukan dari satu daftar
+              tetap. Periksa, ubah, lalu simpan satu per satu; atau tulis tugas manual dan minta analisis AI
+              yang tetap bisa Anda koreksi.
             </RevealItem>
-            {/* Two figures, hairline-split, same treatment as the members page: a
-                reader checks how many tasks exist and how much work they add up
-                to before reading any row, so those numbers carry more weight
-                than the list heading below them. Both are tabular so they do not
-                jitter as tasks are added. */}
-            <RevealItem as="div" className="flex items-stretch gap-6 pt-1">
-              <div className="pr-6">
-                <p className="eyebrow">Tugas</p>
-                <p
-                  className="mt-1.5 font-mono text-[28px] font-semibold leading-none tracking-[-0.02em] tabular-nums text-ink"
-                  data-numeric
-                >
+            {/* Two figures, same treatment as the members page: a reader checks how
+                many tasks exist and how much work they add up to before reading
+                any row, so those numbers carry more weight than the list heading
+                below them. Both are tabular so they do not jitter as tasks are
+                added.
+
+                T-REDESIGN-01: these are now glass TILES using the shared
+                `stat-figure`/`stat-label` type from globals.css, instead of two
+                hand-rolled 28px numbers separated by a hairline. Reason: the same
+                pair of statistics was being re-invented at three different sizes on
+                three pages, and the reference's most identifying move is the
+                oversized tabular figure over a quiet label. Values, order and
+                data source are unchanged. */}
+            <RevealItem as="div" className="flex flex-wrap items-stretch gap-3 pt-1">
+              <div className="glass-tile glass-rim flex-1 rounded-[var(--radius-card)] px-4 py-3 sm:min-w-[150px] sm:flex-none">
+                <p className="stat-label">Tugas</p>
+                <p className="stat-figure mt-1.5 text-ink" data-numeric data-testid="task-count">
                   {tasks.length}
                 </p>
                 <p className="mt-1 text-[10.5px] text-muted">baris</p>
               </div>
-              <div className="border-l border-line pl-6">
-                <p className="eyebrow">Total beban</p>
-                <p
-                  className="mt-1.5 font-mono text-[28px] font-semibold leading-none tracking-[-0.02em] tabular-nums text-ink"
-                  data-numeric
-                >
+              <div className="glass-tile glass-rim flex-1 rounded-[var(--radius-card)] px-4 py-3 sm:min-w-[150px] sm:flex-none">
+                <p className="stat-label">Total beban</p>
+                <p className="stat-figure mt-1.5 text-ink" data-numeric>
                   {tasks.reduce((sum, task) => sum + (Number(task.estimated_hours) || 0), 0)}
                 </p>
                 <p className="mt-1 text-[10.5px] text-muted">jam</p>
@@ -361,6 +531,19 @@ export default function TasksClient({ code }: { code: string }) {
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {/* T-6.09: the primary action is now context-aware generation. The
+                static 11-task catalogue stays reachable as a secondary button,
+                because it is still a usable starting point for the course project
+                it was written for — it is simply no longer the default story. */}
+            <Button
+              type="button"
+              variant="accent"
+              size="md"
+              onClick={handleGenerateTemplates}
+              disabled={busy}
+            >
+              {generating ? 'Menyusun usulan…' : 'Buat usulan dari konteks proyek'}
+            </Button>
             <Button type="button" variant="outline" size="md" onClick={handleLoadTemplates} disabled={busy}>
               {templateLoading ? 'Memuat template…' : 'Muat 11 template'}
             </Button>
@@ -376,7 +559,21 @@ export default function TasksClient({ code }: { code: string }) {
           </div>
         </RevealGroup>
 
-        {/* Progress for the AI run: single non-decorative indicator (PRD §12.7 / NFR-49). */}
+        {/* Progress for the AI runs: single non-decorative indicator each (PRD §12.7 / NFR-49). */}
+        {generating && (
+          <div className="pt-5" aria-live="polite" data-testid="generation-progress">
+            <div className="h-[3px] w-full overflow-hidden rounded-full bg-cloud">
+              <motion.div
+                className="h-full w-1/3 origin-left rounded-full bg-accent"
+                animate={reduced ? { x: 0 } : { x: ['-100%', '300%'] }}
+                transition={reduced ? { duration: 0 } : { duration: 1.2, repeat: Infinity, ease: 'linear' }}
+              />
+            </div>
+            <p className="mt-2 font-mono text-[10.5px] text-muted">
+              Menyusun usulan tugas dari konteks proyek — satu panggilan AI, maksimal 3 panggilan per proses.
+            </p>
+          </div>
+        )}
         {analyzing && (
           <div className="pt-5" aria-live="polite">
             <div className="h-[3px] w-full overflow-hidden rounded-full bg-cloud">
@@ -473,9 +670,221 @@ export default function TasksClient({ code }: { code: string }) {
           </section>
         )}
 
+        {/* T-6.09 — fallback. Rendered as an explanation with the manual path, never
+            as a result: there is no task list here, because a fallback that invents
+            tasks is exactly what the task forbids. */}
+        {generationFallback && (
+          <section
+            role="status"
+            data-testid="generation-fallback"
+            data-fallback-reason={generationFallback.reason}
+            className="mt-5 rounded-[var(--radius-card)] border border-warn/40 bg-warn-surface px-5 py-4"
+          >
+            <h2 className="heading text-[15px] text-ink">Usulan otomatis tidak dibuat</h2>
+            <p className="mt-1.5 max-w-[70ch] text-[12.5px] leading-relaxed text-ink">
+              {generationFallback.message}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={handleAddProposal}>
+                Tambah tugas manual
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={handleGenerateTemplates} disabled={busy}>
+                Coba lagi
+              </Button>
+            </div>
+          </section>
+        )}
+
+        {/* T-6.09 — the review list. Nothing here is saved yet; every row needs an
+            explicit confirm, and every field the server validates is editable. */}
+        {proposals.length > 0 && (
+          <section
+            className="surface-card glass-rim mt-5 overflow-hidden rounded-[var(--radius-card)]"
+            data-testid="proposal-review"
+          >
+            <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line bg-mist px-5 py-3.5">
+              <h2 className="heading text-[15px] text-ink">Usulan tugas</h2>
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-muted" data-numeric>
+                {reviewStatus.confirmable} siap · {reviewStatus.blocked} perlu diperbaiki · belum disimpan
+              </span>
+            </header>
+            <p className="px-5 pt-3 text-[12px] leading-relaxed text-muted">
+              Tidak ada yang tersimpan sampai Anda menekan Simpan pada baris tersebut. Ubah judul,
+              deskripsi, keterampilan, dan effort di sini.
+            </p>
+
+            {generationWarnings.length > 0 && (
+              <ul className="mx-5 mt-3 space-y-1 rounded-[var(--radius-input)] bg-warn-surface px-3.5 py-2.5 text-[12px] text-ink" data-testid="generation-warnings">
+                {generationWarnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            )}
+
+            <ul className="divide-y divide-line pt-2">
+              {proposals.map((proposal) => {
+                const rowError = proposalErrors[proposal.key];
+                const originLabel = proposal.origin === 'ai' ? 'usulan AI' : 'manual';
+                return (
+                  <li key={proposal.key} className="px-5 py-4" data-testid={`proposal-${proposal.key}`}>
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <label htmlFor={`title-${proposal.key}`} className={FIELD_LABEL}>
+                        Judul
+                      </label>
+                      <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
+                        {originLabel}
+                      </span>
+                    </div>
+                    <input
+                      id={`title-${proposal.key}`}
+                      className={`${FIELD} mt-1 h-9 w-full`}
+                      value={proposal.title}
+                      onChange={(e) =>
+                        updateProposal(proposal.key, (current) => ({ ...current, title: e.target.value }))
+                      }
+                    />
+
+                    <label htmlFor={`desc-${proposal.key}`} className={`${FIELD_LABEL} mt-3 block`}>
+                      Deskripsi
+                    </label>
+                    <textarea
+                      id={`desc-${proposal.key}`}
+                      className={`${FIELD} mt-1 min-h-[64px] w-full`}
+                      value={proposal.description}
+                      onChange={(e) =>
+                        updateProposal(proposal.key, (current) => ({
+                          ...current,
+                          description: e.target.value,
+                        }))
+                      }
+                    />
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
+                        Keterampilan
+                      </span>
+                      {SKILL_TAXONOMY.map((skill) => {
+                        const selected = proposal.required_skills.includes(skill);
+                        return (
+                          <button
+                            key={skill}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() =>
+                              updateProposal(proposal.key, (current) => toggleProposalSkill(current, skill))
+                            }
+                            className={`rounded-full px-2.5 py-1 font-mono text-[10.5px] transition-colors ${
+                              selected
+                                ? 'bg-accent text-ink shadow-[inset_0_0_0_1px_var(--accent-strong)]'
+                                : 'text-muted shadow-[inset_0_0_0_1px_var(--line)] hover:text-ink'
+                            }`}
+                          >
+                            {skill}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-end gap-3">
+                      <div className="flex flex-col">
+                        <label htmlFor={`effort-${proposal.key}`} className={FIELD_LABEL}>
+                          Effort (1–5)
+                        </label>
+                        <input
+                          id={`effort-${proposal.key}`}
+                          type="number"
+                          min="1"
+                          max="5"
+                          step="1"
+                          className={`${FIELD} mt-1 h-8 w-20 font-mono tabular-nums`}
+                          value={proposal.effort}
+                          onChange={(e) =>
+                            updateProposal(proposal.key, (current) => ({
+                              ...current,
+                              effort: Number(e.target.value),
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="flex flex-col">
+                        <label htmlFor={`hours-${proposal.key}`} className={FIELD_LABEL}>
+                          Estimasi jam
+                        </label>
+                        <input
+                          id={`hours-${proposal.key}`}
+                          type="number"
+                          min="1"
+                          step="1"
+                          placeholder="Jam"
+                          aria-invalid={!isValidProposalHours(proposal.estimated_hours)}
+                          className={`${FIELD} mt-1 h-8 w-20 font-mono tabular-nums ${
+                            isValidProposalHours(proposal.estimated_hours)
+                              ? ''
+                              : 'shadow-[inset_0_0_0_2px_var(--danger)]'
+                          }`}
+                          value={proposal.estimated_hours}
+                          onChange={(e) =>
+                            updateProposal(proposal.key, (current) => ({
+                              ...current,
+                              estimated_hours: e.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="ml-auto flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="solid"
+                          size="sm"
+                          disabled={savingProposalKey === proposal.key}
+                          onClick={() => handleConfirmProposal(proposal)}
+                        >
+                          {savingProposalKey === proposal.key ? 'Menyimpan…' : 'Simpan'}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleRemoveProposal(proposal.key)}
+                        >
+                          Hapus usulan
+                        </Button>
+                      </div>
+                    </div>
+
+                    {rowError && (
+                      <p role="alert" className="mt-2 text-[12px] text-danger">
+                        {rowError}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="flex flex-wrap gap-2 border-t border-line px-5 py-3.5">
+              <Button type="button" variant="outline" size="sm" onClick={handleAddProposal}>
+                Tambah tugas
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setProposals([]);
+                  setProposalErrors({});
+                  setGenerationWarnings([]);
+                }}
+              >
+                Buang semua usulan
+              </Button>
+            </div>
+          </section>
+        )}
+
         {/* Template drafts: still one row per template, in a hairline register. */}
         {templateDrafts.length > 0 && (
-          <section className="glass-solid mt-5 overflow-hidden rounded-[var(--radius-card)]">
+          <section className="surface-card glass-rim mt-5 overflow-hidden rounded-[var(--radius-card)]">
             <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line bg-mist px-5 py-3.5">
               <h2 className="heading text-[15px] text-ink">Draft template</h2>
               <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-muted" data-numeric>
@@ -570,7 +979,7 @@ export default function TasksClient({ code }: { code: string }) {
         <section className="mt-10 space-y-4">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="heading text-[17px] text-ink">Daftar tugas</h2>
-            <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-fog" data-numeric>
+            <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-quiet" data-numeric>
               {tasks.length} baris
             </span>
           </div>
@@ -608,7 +1017,7 @@ export default function TasksClient({ code }: { code: string }) {
             </div>
           ) : loading ? (
             <div
-              className="glass-solid overflow-hidden rounded-[var(--radius-card)]"
+              className="surface-card glass-rim overflow-hidden rounded-[var(--radius-card)]"
               aria-busy="true"
             >
               {[0, 1, 2].map((i) => (
@@ -619,17 +1028,18 @@ export default function TasksClient({ code }: { code: string }) {
               ))}
             </div>
           ) : tasks.length === 0 ? (
-            <div className="glass-solid rounded-[var(--radius-card)] px-6 py-10">
+            <div className="surface-card glass-rim rounded-[var(--radius-card)] px-6 py-10">
               <p className="heading text-[15px] text-ink">Belum ada tugas</p>
               <p className="mt-1.5 max-w-[56ch] text-[12.5px] leading-relaxed text-muted">
                 Muat 11 template tugas atau tambahkan tugas manual lewat formulir di bawah.
               </p>
             </div>
           ) : (
-            <ol className="glass-solid overflow-hidden rounded-[var(--radius-card)]">
+            <ol className="surface-card glass-rim overflow-hidden rounded-[var(--radius-card)]">
               {tasks.map((task, index) => (
                 <motion.li
                   key={task.id}
+                  data-testid="task-row"
                   data-motion-reveal=""
                   initial={reduced ? false : { opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -638,17 +1048,19 @@ export default function TasksClient({ code }: { code: string }) {
                     ease: EASE.out,
                     delay: reduced ? 0 : Math.min(index, 10) * 0.03,
                   }}
-                  className={`border-b border-line p-4 transition-colors duration-200 last:border-b-0 hover:bg-mist/70 sm:p-5 ${
+                  className={`glass-row border-b border-line p-4 last:border-b-0 sm:p-5 ${
                     editingId === task.id
                       ? 'bg-accent-tint shadow-[inset_3px_0_0_0_var(--accent-strong)]'
                       : ''
                   }`}
+                  data-interactive={editingId === task.id ? undefined : 'true'}
+
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex min-w-0 items-start gap-3">
                       <span
                         aria-hidden="true"
-                        className="w-5 shrink-0 pt-0.5 font-mono text-[11px] tabular-nums text-fog"
+                        className="w-5 shrink-0 pt-0.5 font-mono text-[11px] tabular-nums text-quiet"
                         data-numeric
                       >
                         {String(index + 1).padStart(2, '0')}
@@ -750,7 +1162,7 @@ export default function TasksClient({ code }: { code: string }) {
 
                   <div className="mt-2 flex flex-wrap gap-1 pl-0 sm:pl-[32px]">
                     {(task.required_skills ?? []).length === 0 ? (
-                      <span className="text-[11.5px] text-fog">Keterampilan belum ditentukan.</span>
+                      <span className="text-[11.5px] text-quiet">Keterampilan belum ditentukan.</span>
                     ) : (
                       task.required_skills.map((skill) => (
                         <Chip key={skill} tone="neutral">

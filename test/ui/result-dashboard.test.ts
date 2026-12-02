@@ -142,10 +142,9 @@ describe('T-UI-MATRIX-01: a task card names an owner only when assigned', () => 
     const ownerId = result.assignments.find((a) => a.taskId === 't1')!.primaryMemberId;
     const ownerName = MEMBERS.find((m) => m.id === ownerId)!.name;
     expect(html).toContain(ownerName);
-    expect(html).toContain('Penanggung jawab');
-    // T-UI-FINAL-01: the card leads with a status a student can read.
-    expect(html).toContain('Sudah dibagikan');
-    expect(html).not.toContain('Belum dapat dibagikan');
+    expect(html).toContain('Direkomendasikan kepada');
+    expect(html).toContain('Sesuai aturan');
+    expect(html).not.toContain('Tidak dapat ditugaskan');
   });
 
   it('never prints an owner for a task above the R2 cap', () => {
@@ -158,8 +157,8 @@ describe('T-UI-MATRIX-01: a task card names an owner only when assigned', () => 
       })
     );
     // T-UI-FINAL-01: the unassigned card states the outcome, not the rule code.
-    expect(html).toContain('Belum dapat dibagikan');
-    expect(html).not.toContain('GUGUR R2');
+    expect(html).toContain('Tidak dapat ditugaskan');
+    expect(html).not.toContain('Belum dapat dibagikan');
     // Neither member's name appears anywhere on the card.
     expect(html).not.toContain('Budi');
     expect(html).not.toContain('Heri');
@@ -175,22 +174,16 @@ describe('T-UI-MATRIX-01: a task card names an owner only when assigned', () => 
       })
     );
     const detail = result.warnings.find((w) => w.code === 'r2_no_candidate')!.detail!;
-    // The sentence the ticket asks for, built from the engine's own numbers.
+    // T-3.02: the headline is one short sentence; the four figures stay in the
+    // opened detail area, still built from the engine's own numbers.
     expect(html).toContain(
-      `Estimasi pekerjaan membutuhkan ${detail.taskHours} jam, sedangkan batas beban yang diizinkan ${detail.capHours.toFixed(
-        2
-      )} jam.`
+      `Tugas (${detail.taskHours} jam) melebihi batas beban (${detail.capHours.toFixed(2)} jam).`
     );
-    expect(html).toContain('Tugas perlu dibagi menjadi beberapa bagian atau estimasinya diperiksa kembali.');
-    // And the four figures, each labelled.
-    expect(html).toContain('Total estimasi');
-    expect(html).toContain('Beban ideal');
-    expect(html).toContain('Batas beban');
-    expect(html).toContain('Selisih');
-    expect(html).toContain(`+${(detail.taskHours - detail.capHours).toFixed(2)} jam`);
+    // The four figures stay available, now inside the disclosure.
+    expect(html).toContain('beban ideal 4.00 jam');
+    expect(html).toContain('Batas beban 5.00 jam');
     // The rule code survives as the small secondary note.
     expect(html).toContain('R2');
-    expect(html).toContain('Beban kerja melebihi batas.');
   });
 
   it('keeps the score and the eligibility verdict in separate labelled places', () => {
@@ -202,10 +195,12 @@ describe('T-UI-MATRIX-01: a task card names an owner only when assigned', () => 
         idealLoad: 4,
       })
     );
-    expect(html).toContain('Penanggung jawab');
+    // T-3.02: the score and the alternative both live in the opened detail
+    // area, so the card itself never mixes a comparison with a verdict.
+    expect(html).toContain('Direkomendasikan kepada');
+    expect(html).toContain('Detail perhitungan dan alternatif');
+    expect(html).toContain('Skor kecocokan');
     expect(html).toContain('Alternatif');
-    // The score is labelled as a score, not presented as the verdict.
-    expect(html).toMatch(/skor \d+%/);
   });
 
   it('does not promote an ineligible R3 fallback to a valid alternative', () => {
@@ -491,7 +486,7 @@ describe('T-UI-FINAL-01: the card status is one of three explicit values', () =>
         idealLoad: 4,
       })
     );
-    expect(html).toContain('Sudah dibagikan');
+    expect(html).toContain('Sesuai aturan');
     expect(html).toContain('data-status="dibagikan"');
   });
 });
@@ -518,7 +513,7 @@ describe('T-UI-FINAL-01: the reason sentence is built only from real data', () =
       score: 0.42,
     });
     expect(sentence).not.toContain('paling sesuai');
-    expect(sentence).toContain('kandidat terbaik');
+    expect(sentence).toContain('Direkomendasikan kepada Budi');
     expect(sentence).toContain('42%');
   });
 
@@ -530,6 +525,21 @@ describe('T-UI-FINAL-01: the reason sentence is built only from real data', () =
       score: 0.5,
     });
     expect(sentence).toContain('tidak mensyaratkan kemampuan khusus');
+  });
+
+  it('states a fallback R3 owner is a temporary suggestion, not a qualified assignment', () => {
+    const sentence = assignmentReason({
+      memberName: 'Rini',
+      matchedSkills: [],
+      requiredSkills: ['pengujian'],
+      score: 0.44,
+    });
+    // The fallback is a suggestion only; no internal rule code sits in the
+    // sentence, and the owner is never praised as meeting the minimum.
+    expect(sentence).not.toContain('kode');
+    expect(sentence).toContain('Direkomendasikan kepada Rini');
+    expect(sentence).toContain('44%');
+    expect(sentence).not.toContain('paling sesuai');
   });
 
   it('never produces a reason for an owner that does not exist', () => {

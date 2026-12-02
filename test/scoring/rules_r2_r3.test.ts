@@ -167,9 +167,9 @@ describe('TEST B — R3: only level >= 3 on a required skill is a candidate', ()
   it('treats an unrated required skill as 0, never as 3', () => {
     const unrated = member({ id: 'baru', skills: {} });
     const pool = checkR3(kasir, [unrated]);
-    // Nobody qualifies -> fallback returns everyone so a recommendation can
-    // still be produced, but the member is still flagged as not R3-qualified.
-    expect(pool.map((m) => m.id)).toEqual(['baru']);
+    // T-1.01: nobody qualifies -> the candidate pool is EMPTY. The member is not
+    // offered as a candidate, and the level is not invented.
+    expect(pool).toEqual([]);
   });
 
   it('flags a member with no required skill at level >= 3 as ineligible', () => {
@@ -199,7 +199,7 @@ describe('TEST B — R3: only level >= 3 on a required skill is a candidate', ()
 // TEST C — no candidate at all
 // ---------------------------------------------------------------------------
 describe('TEST C — no candidate: warn, never pretend a valid candidate exists', () => {
-  it('emits r3_no_candidate and recommends the best member honestly', () => {
+  it('emits r3_no_candidate and assigns nobody (T-1.01)', () => {
     const members: Member[] = [
       member({ id: 'novice1', skills: { 'pemrograman frontend': 1 } }),
       member({ id: 'novice2', skills: { 'pemrograman frontend': 2 } }),
@@ -214,13 +214,16 @@ describe('TEST C — no candidate: warn, never pretend a valid candidate exists'
     const warned = res.warnings.filter((w) => w.code === 'r3_no_candidate');
     expect(warned.map((w) => w.taskId)).toEqual(['kasir']);
     expect(warned[0].message).toContain('level minimal 3');
+    expect(warned[0].message).toContain('Belum ada anggota yang memenuhi kemampuan minimum');
 
-    // PRD: best-effort recommendation WITH the warning, not a false claim that
-    // the member satisfies R3.
+    // T-1.01: no owner and no candidate — a sub-level-3 member is never offered.
     const a = res.assignments.find((x) => x.taskId === 'kasir')!;
-    expect(a.primaryMemberId).not.toBe('');
-    expect(a.scores[a.primaryMemberId].isEligible).toBe(false);
-    expect(a.scores[a.primaryMemberId].warnings?.some((w) => w.startsWith('R3'))).toBe(true);
+    expect(a.primaryMemberId).toBe('');
+    expect(a.alternativeMemberId).toBeUndefined();
+    for (const score of Object.values(a.scores)) {
+      expect(score.isEligible).toBe(false);
+      expect(score.warnings?.some((w) => w.startsWith('R3'))).toBe(true);
+    }
   });
 
   it('still warns when the only R3-pool member is blocked by R2', () => {
@@ -489,5 +492,118 @@ describe('TEST G — move/swap never bypass R2 or R3', () => {
     });
     const front = previewed.assignments.find((a) => a.taskId === 'front')!;
     expect(front.primaryMemberId).not.toBe('b');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T-1.01 — R3 gate: a member below the level-3 minimum is never recommended
+// ---------------------------------------------------------------------------
+describe('T-1.01 — R3 selection gate', () => {
+  it('semua anggota di bawah level 3: tidak ada rekomendasi sama sekali', () => {
+    /*
+     * The ticket's first condition. Two members, both under the level-3 floor,
+     * and a workload small enough that R2 clears. Only R3 stands in the way, so
+     * any owner here would be an R3 violation.
+     */
+    const members: Member[] = [
+      member({ id: 'novice1', capacity: 40, skills: { pengujian: 1 } }),
+      member({ id: 'novice2', capacity: 40, skills: { pengujian: 2 } }),
+    ];
+    const tasks = [task({ id: 't1', estimated_hours: 1, required_skills: ['pengujian'] })];
+    const res = globalAssign(tasks, members, [], { cosineMap: flatCosine(tasks, members) });
+
+    const a = res.assignments[0];
+    // No owner, no alternative, no eligible candidate.
+    expect(a.primaryMemberId).toBe('');
+    expect(a.alternativeMemberId).toBeUndefined();
+    expect(Object.values(a.scores).every((s) => s.isEligible === false)).toBe(true);
+    // Nobody's load grows from a task nobody may take.
+    expect(res.memberLoads).toEqual({ novice1: 0, novice2: 0 });
+    // And the user is told, in the words the ticket names.
+    const warning = res.warnings.find((w) => w.code === 'r3_no_candidate' && w.taskId === 't1');
+    expect(warning).toBeDefined();
+    expect(warning!.message).toContain('Belum ada anggota yang memenuhi kemampuan minimum');
+  });
+
+  it('ada anggota dengan skill minimal 3: hanya anggota yang memenuhi syarat boleh dipilih', () => {
+    /*
+     * The ticket's second condition. `below` has the higher cosine (so a higher K
+     * and a higher total score) but fails R3; only `qualified` may win, even
+     * though the naive top score belongs to the unqualified member. This proves
+     * R3 filters BEFORE ranking rather than being scored away.
+     */
+    const members: Member[] = [
+      member({ id: 'qualified', capacity: 40, skills: { pengujian: 4 } }),
+      member({ id: 'below', capacity: 40, skills: { pengujian: 2 } }),
+    ];
+    // Two 1h tasks over two members: ideal 1h, cap 1.25h, so each task fits R2 and
+    // the only rule that can reject a member here is R3.
+    const tasks = [
+      task({ id: 't1', estimated_hours: 1, required_skills: ['pengujian'] }),
+      task({ id: 't2', estimated_hours: 1, required_skills: ['pengujian'] }),
+    ];
+    const cosineMap = {
+      t1: { qualified: 0.1, below: 0.95 },
+      t2: { qualified: 0.1, below: 0.95 },
+    };
+    const res = globalAssign(tasks, members, [], { cosineMap });
+
+    const a = res.assignments.find((x) => x.taskId === 't1')!;
+    // The unqualified member really does score higher; R3 is what rejects them.
+    expect(a.scores.below.breakdown.total).toBeGreaterThan(a.scores.qualified.breakdown.total);
+    expect(a.scores.below.isEligible).toBe(false);
+
+    // Only the qualified member is eligible, and they are the owner.
+    expect(a.scores.qualified.isEligible).toBe(true);
+    expect(a.primaryMemberId).toBe('qualified');
+    // No R3 warning: the rule was satisfied.
+    expect(res.warnings.some((w) => w.code === 'r3_no_candidate')).toBe(false);
+    // R4: still exactly one owner.
+    expect(a.primaryMemberId).not.toBe('');
+    expect(a.alternativeMemberId).toBeUndefined();
+  });
+
+  it('tetap memeringkat normal saat beberapa anggota lolos R3', () => {
+    /*
+     * With more than one qualified candidate, the ordinary score ranking must
+     * still choose the highest total — the fix must not flatten selection into
+     * "first qualified member wins".
+     */
+    const members: Member[] = [
+      member({ id: 'a', capacity: 40, skills: { pengujian: 3 } }),
+      member({ id: 'b', capacity: 40, skills: { pengujian: 5 } }),
+    ];
+    // Two 1h tasks: ideal 1h, cap 1.25h, so R2 admits both members.
+    const tasks = [
+      task({ id: 't1', estimated_hours: 1, required_skills: ['pengujian'] }),
+      task({ id: 't2', estimated_hours: 1, required_skills: ['pengujian'] }),
+    ];
+    const res = globalAssign(tasks, members, [], {
+      cosineMap: { t1: { a: 0.2, b: 0.9 }, t2: { a: 0.2, b: 0.9 } },
+    });
+
+    const a = res.assignments.find((x) => x.taskId === 't1')!;
+    expect(a.scores.a.isEligible).toBe(true);
+    expect(a.scores.b.isEligible).toBe(true);
+    // Highest score wins, and the other qualified member is the alternative.
+    expect(a.primaryMemberId).toBe('b');
+    expect(a.alternativeMemberId).toBe('a');
+  });
+
+  it('R5: tugas terkunci tetap mempertahankan pemiliknya walau gagal R3', () => {
+    /*
+     * T-1.01 must not weaken R5. A lock is a user decision that outranks
+     * recompute, so the owner stays and the overload/rule report still happens.
+     */
+    const members: Member[] = [
+      member({ id: 'novice', capacity: 40, skills: { pengujian: 1 } }),
+      member({ id: 'other', capacity: 40, skills: { pengujian: 5 } }),
+    ];
+    const tasks = [task({ id: 't1', estimated_hours: 1, required_skills: ['pengujian'] })];
+    const locked = [{ taskId: 't1', primaryMemberId: 'novice', isLocked: true, scores: {} }];
+    const res = globalAssign(tasks, members, locked, { cosineMap: flatCosine(tasks, members) });
+
+    expect(res.assignments[0].primaryMemberId).toBe('novice');
+    expect(res.assignments[0].isLocked).toBe(true);
   });
 });

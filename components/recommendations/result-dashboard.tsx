@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { usePrefersReducedMotion } from '@/lib/motion/use-reduced-motion';
 import { DURATION, EASE } from '@/lib/motion/tokens';
@@ -580,10 +581,10 @@ export interface TaskCardData {
   /**
    * The engine's verdict for `ownerName` (`CandidateScore.isEligible`).
    *
-   * `null` when there is no owner. This is what lets the card refuse to present
-   * an R3 best-effort owner as an ordinary one: the engine assigned them, but the
-   * rules were not met, so the label says so right next to the name instead of
-   * only in a note at the bottom of the card.
+   * `null` when there is no owner. It is what lets the card label an owner who
+   * is NOT eligible: since T-1.01 the only way that still happens is R5 — a task
+   * the user locked keeps its owner even if that owner fails R2/R3, and the label
+   * says so right next to the name instead of only in a note further down.
    */
   ownerIsEligible?: boolean | null;
   alternativeName: string | null;
@@ -638,9 +639,9 @@ export function taskCardStatus(data: TaskCardData): TaskCardStatus {
 }
 
 const CARD_STATUS_COPY: Record<TaskCardStatus, { label: string; standing: LoadStanding }> = {
-  dibagikan: { label: 'Sudah dibagikan', standing: 'dalam-batas' },
-  'perlu-penyesuaian': { label: 'Perlu penyesuaian', standing: 'mendekati-batas' },
-  'belum-dibagikan': { label: 'Belum dapat dibagikan', standing: 'melebihi-batas' },
+  dibagikan: { label: 'Sesuai aturan', standing: 'dalam-batas' },
+  'perlu-penyesuaian': { label: 'Perlu perhatian', standing: 'mendekati-batas' },
+  'belum-dibagikan': { label: 'Tidak dapat ditugaskan', standing: 'melebihi-batas' },
 };
 
 export function TaskRecommendationCard({
@@ -671,13 +672,115 @@ export function TaskRecommendationCard({
   const statusCopy = CARD_STATUS_COPY[status];
   const isAllocated = status !== 'belum-dibagikan';
   /*
-   * T-FINAL-QA-01: an owner the engine assigned as a best-effort R3 fallback has
-   * `isEligible: false`. The card must not print that name as if the rules were
-   * satisfied, so the verdict travels with the name.
+   * T-FINAL-QA-01: an owner with `isEligible: false` must not be printed as if
+   * the rules were satisfied. Since T-1.01 that can only be a locked (R5) task,
+   * and the verdict travels with the name.
    */
-  const ownerUnqualified = status === 'perlu-penyesuaian';
   const impossible = warnings.find((w) => w.code === 'r2_no_candidate' && w.detail?.exceedsCapAlone);
   const r3Warning = warnings.find((w) => w.code === 'r3_no_candidate');
+  /*
+   * The "Tindakan lainnya" menu is a controlled `<details>` so that picking an
+   * action closes it. Left uncontrolled, the panel stayed open over the detail
+   * area after a click, hiding the numbers the user had just acted on.
+   */
+  const [menuOpen, setMenuOpen] = useState(false);
+  /*
+   * T-3.03: the menu panel is portalled and positioned `fixed` from the
+   * trigger's measured rect (see the comment at the trigger for why an in-card
+   * absolute panel cannot work).
+   */
+  const menuDetailsRef = useRef<HTMLDetailsElement | null>(null);
+  const menuTriggerRef = useRef<HTMLElement | null>(null);
+  const menuPanelRef = useRef<HTMLDivElement | null>(null);
+  const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
+
+  /**
+   * Measure the trigger and place the panel below it, flipping up and clamping
+   * left when the viewport would clip it. Runs only in the browser and only
+   * while open — never during render, so SSR and hydration see no coordinates.
+   */
+  const placeMenu = useCallback(() => {
+    const trigger = menuTriggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const panelHeight = menuPanelRef.current?.offsetHeight ?? 0;
+    const panelWidth = menuPanelRef.current?.offsetWidth ?? 176;
+    const gap = 4;
+    const margin = 8;
+
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = panelHeight > 0 && spaceBelow < panelHeight + gap && rect.top > panelHeight + gap;
+    const top = openUp ? rect.top - panelHeight - gap : rect.bottom + gap;
+
+    const maxLeft = window.innerWidth - panelWidth - margin;
+    const left = Math.min(Math.max(rect.left, margin), Math.max(maxLeft, margin));
+
+    setMenuPos({ top: Math.round(top), left: Math.round(left) });
+  }, []);
+
+  /*
+   * Place the panel twice per open, both after the DOM exists:
+   *
+   *  1. a layout effect, so the first paint is already in position (no jump),
+   *  2. a passive effect, because a layout effect on the SERVER logs a warning
+   *     and, more importantly, because the menu is frequently opened in the same
+   *     tick as a scroll — the second pass runs once the browser has settled the
+   *     scroll position and corrects any stale coordinate.
+   *
+   * A wrong-but-invisible frame is acceptable; a panel parked at an old scroll
+   * offset is not.
+   */
+  useLayoutEffect(() => {
+    if (!menuOpen) return;
+    placeMenu();
+  }, [menuOpen, placeMenu]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    placeMenu();
+    // One more frame: `scrollIntoView` is smooth in some browsers and a
+    // single measurement can land mid-scroll.
+    const id = window.requestAnimationFrame(() => placeMenu());
+    return () => window.cancelAnimationFrame(id);
+  }, [menuOpen, placeMenu]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (menuPanelRef.current?.contains(target)) return;
+      if (menuDetailsRef.current?.contains(target)) return;
+      setMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setMenuOpen(false);
+      // The trigger is the control that opened the menu, so focus returns there.
+      menuTriggerRef.current?.focus();
+    };
+    // Capture phase: the page has its own keyboard shortcuts and a focused menu
+    // item must never swallow Escape.
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    // `fixed` does not follow the page, so a scroll or a resize re-measures
+    // rather than leaving the panel behind where the trigger used to be.
+    //
+    // The handler measures from the EVENT, not from a state update: the menu is
+    // often opened in the same tick as a `scrollIntoView`, and by the time React
+    // had committed a new position the user had already scrolled. Reading the
+    // rect here costs one layout and is always current.
+    window.addEventListener('scroll', placeMenu, true);
+    window.addEventListener('resize', placeMenu);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('scroll', placeMenu, true);
+      window.removeEventListener('resize', placeMenu);
+    };
+  }, [menuOpen, placeMenu]);
+
   const overCap = impossible?.detail
     ? describeOverCap({
         taskHours: impossible.detail.taskHours,
@@ -685,6 +788,32 @@ export function TaskRecommendationCard({
         capHours: impossible.detail.capHours,
       })
     : null;
+
+  /*
+   * T-3.02: the detail panel prints "Direkomendasikan kepada" above the name and
+   * the score figure above this sentence, so the caller's sentence drops that
+   * label and that trailing figure. What remains is the reasoning itself, still
+   * the caller's own words: no rule code, no "saran terbaik" jargon.
+   *
+   * The substitute form the caller writes for an R3 fallback (no such prefix)
+   * still names the owner and the minimum it missed, so only its closing score
+   * is removed here.
+   */
+  const reasonBody = data.ownerReason
+    ? data.ownerReason
+        .replace(/^Direkomendasikan kepada [^,]+? karena /, 'Ini karena ')
+        .replace(/^Direkomendasikan kepada [^.]+\. /, '')
+        .replace(/^Saran terbaik saat ini adalah /, '')
+        .replace(/\s*Skor kecocokan \d+%\.$/, '')
+        .trim() || null
+    : null;
+
+  /*
+   * Accepting a recommendation needs an owner to accept. With no owner the engine
+   * offered nothing, so the button would be a promise the run cannot keep; the
+   * handler is still passed and still used on every card that has an owner.
+   */
+  const canAccept = Boolean(onAccept) && isAllocated;
 
   return (
     <article
@@ -695,203 +824,210 @@ export function TaskRecommendationCard({
       data-allocated={isAllocated ? 'true' : 'false'}
       data-status={status}
     >
-      <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-line pb-2.5">
+      {/* A. IDENTITAS TUGAS */}
+      <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5 border-b border-line pb-2.5">
         <div className="min-w-0 flex-1">
           <h3 className="text-[15px] font-semibold leading-snug text-ink">{task.title}</h3>
           <p className="mt-0.5 font-mono text-[11px] tabular-nums text-muted" data-numeric>
-            Estimasi {task.estimated_hours} jam · tingkat kesulitan {task.difficulty} dari 5
+            {task.estimated_hours} jam · Kesulitan {task.difficulty}/5
           </p>
         </div>
         <StatusPill standing={statusCopy.standing} label={statusCopy.label} size="md" />
       </header>
 
-      {isAllocated ? (
-        <div className="grid gap-x-5 gap-y-3 pt-3 sm:grid-cols-2">
-          {/* Who actually receives the task, as the largest text on the card. */}
+      <div className="pt-3">
+        {isAllocated ? (
+          /* B. PENANGGUNG JAWAB */
           <div className="min-w-0">
             <p className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">
-              Penanggung jawab
+              Direkomendasikan kepada
             </p>
-            <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
-              <span className="text-[17px] font-semibold leading-tight text-ink">{ownerName}</span>
-              {ownerScore !== null && (
-                <span className="font-mono text-[11.5px] tabular-nums text-muted" data-numeric>
-                  skor kecocokan {Math.round(ownerScore * 100)}%
-                </span>
-              )}
-            </p>
-            {/*
-              The verdict sits directly under the name, not only in the note at the
-              bottom. A reader who stops after the first line still learns that this
-              name is a suggestion, not a qualified assignment.
-            */}
-            {ownerUnqualified && (
-              <p
-                className="mt-1 text-[11px] font-semibold leading-snug text-warn"
-                data-testid={`card-owner-unqualified-${task.id}`}
-              >
-                Belum memenuhi aturan: saran terbaik, bukan penugasan final
-              </p>
-            )}
+            <p className="mt-0.5 text-[17px] font-bold leading-tight text-ink">{ownerName}</p>
           </div>
-
-          {/* The alternative stays a separate, labelled column from the score. */}
-          <div className="min-w-0">
-            <p className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">
-              Alternatif
-            </p>
-            {alternativeName ? (
-              <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
-                <span className="text-[13.5px] font-medium text-ink">{alternativeName}</span>
-                {alternativeScore !== null && (
-                  <span className="font-mono text-[11px] tabular-nums text-muted" data-numeric>
-                    skor {Math.round(alternativeScore * 100)}%
-                  </span>
-                )}
-              </p>
-            ) : (
-              <p className="mt-0.5 text-[12px] text-muted">Tidak ada alternatif yang memenuhi aturan</p>
-            )}
-          </div>
-        </div>
-      ) : (
-        /*
-         * The unassigned card. The old one printed "GUGUR R2" over four numbers
-         * and left the reader to work out what to do. This states the same four
-         * figures in one sentence with a comparison they can act on, then names
-         * the rule in the margin.
-         */
-        <div className="pt-3" data-testid={`card-unassigned-${task.id}`}>
-          <p className="text-[13.5px] leading-relaxed text-ink">
+        ) : (
+          /* C. INFORMASI PENTING (Unassigned case) */
+          <p className="text-[13.5px] leading-relaxed text-ink" data-testid={`card-unassigned-${task.id}`}>
             {impossible?.detail && overCap
-              ? `Estimasi pekerjaan membutuhkan ${impossible.detail.taskHours} jam, sedangkan batas beban yang diizinkan ${impossible.detail.capHours.toFixed(
+              ? `Tugas (${impossible.detail.taskHours} jam) melebihi batas beban (${impossible.detail.capHours.toFixed(
                   2
-                )} jam. Tugas perlu dibagi menjadi beberapa bagian atau estimasinya diperiksa kembali.`
+                )} jam).`
               : r3Warning
-                ? 'Belum ada anggota yang memenuhi seluruh aturan untuk tugas ini. Saran terbaik tidak dijadikan penanggung jawab karena aturannya belum terpenuhi.'
-                : 'Tidak ada anggota yang bisa menerima tugas ini tanpa melewati batas beban. Periksa beban anggota lain atau pecah tugas ini.'}
+                ? 'Belum ada anggota yang memenuhi kemampuan minimum.'
+                : 'Beban anggota lain penuh atau tugas perlu dipecah.'}
           </p>
+        )}
 
-          {impossible?.detail && overCap && (
-            <dl
-              className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 rounded-[var(--radius-input)] bg-danger-surface px-3 py-2.5 sm:grid-cols-4"
-              data-testid={`card-r2-${task.id}`}
-            >
-              <div>
-                <dt className="text-[10.5px] text-danger/80">Total estimasi</dt>
-                <dd className="font-mono text-[13px] font-semibold tabular-nums text-danger" data-numeric>
-                  {impossible.detail.taskHours} jam
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[10.5px] text-danger/80">Beban ideal</dt>
-                <dd className="font-mono text-[13px] font-semibold tabular-nums text-danger" data-numeric>
-                  {impossible.detail.idealLoad.toFixed(2)} jam
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[10.5px] text-danger/80">Batas beban</dt>
-                <dd className="font-mono text-[13px] font-semibold tabular-nums text-danger" data-numeric>
-                  {impossible.detail.capHours.toFixed(2)} jam
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[10.5px] text-danger/80">Selisih</dt>
-                <dd className="font-mono text-[13px] font-semibold tabular-nums text-danger" data-numeric>
-                  +{overCap.excessHours.toFixed(2)} jam
-                </dd>
-              </div>
-            </dl>
-          )}
-
-          <p className="mt-2 text-[10.5px] text-fog">
-            <span className="font-mono font-semibold">
-              {impossible ? 'R2' : r3Warning ? 'R3' : 'R2'}
-            </span>{' '}
-            — {RULE_PLAIN[impossible ? 'R2' : r3Warning ? 'R3' : 'R2']}
+        {/* C. INFORMASI PENTING (Allocated with warning) */}
+        {r3Warning && isAllocated && (
+          <p className="mt-2 text-[11.5px] font-medium text-warn" data-testid={`card-r3-${task.id}`}>
+            Belum ada anggota yang memenuhi kemampuan minimum.
           </p>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/*
-        The reason, in the words a student would use. Only rendered when the
-        caller has a real sentence for a named owner; an unassigned task already
-        got its explanation above, and repeating a guess here would be the fake
-        recommendation the rules forbid.
-      */}
-      {isAllocated && data.ownerReason && status === 'dibagikan' && (
-        <p
-          className="mt-3 border-l-2 border-ok pl-2.5 text-[12px] leading-relaxed text-ink"
-          data-testid={`card-reason-${task.id}`}
-        >
-          {data.ownerReason}
-        </p>
-      )}
-      {isAllocated && data.ownerReason && status === 'perlu-penyesuaian' && (
-        <p
-          className="mt-3 border-l-2 border-warn pl-2.5 text-[12px] leading-relaxed text-ink"
-          data-testid={`card-reason-${task.id}`}
-        >
-          {data.ownerReason}
-        </p>
-      )}
-
-      {/* Kept as the technical footnote, not the headline. */}
-      <p className="pt-2.5 font-mono text-[10px] tabular-nums text-fog" data-numeric>
-        Batas beban {capHours.toFixed(2)} jam · beban ideal {idealLoad.toFixed(2)} jam · R2
-      </p>
-
-      {r3Warning && isAllocated && (
-        <div className="mt-2.5 rounded-[var(--radius-input)] bg-warn-surface px-3 py-2" data-testid={`card-r3-${task.id}`}>
-          <p className="text-[11.5px] leading-relaxed text-warn">
-            {RULE_PLAIN.R3} Saran di atas adalah kandidat terbaik yang ada, tetapi belum memenuhi R3.
-          </p>
-        </div>
-      )}
-
-      {/* Actions reuse the existing handlers; they are not a second code path. */}
+      {/* D. TINDAKAN */}
       {(onAccept || onLock || onMove || onSplit) && (
-        <div className="flex flex-wrap items-center gap-1.5 pt-3">
-          {onAccept && (
-            <button
-              type="button"
-              onClick={onAccept}
-              className="inline-flex min-h-[34px] items-center rounded-full bg-card px-3 text-[11.5px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--line-strong)] transition-colors duration-200 hover:shadow-[inset_0_0_0_1px_var(--ink)] max-sm:min-h-[44px]"
-            >
-              Terima rekomendasi
-            </button>
-          )}
-          {onSplit && (
-            <button
-              type="button"
-              onClick={onSplit}
-              className="inline-flex min-h-[34px] items-center rounded-full bg-card px-3 text-[11.5px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--line-strong)] transition-colors duration-200 hover:shadow-[inset_0_0_0_1px_var(--ink)] max-sm:min-h-[44px]"
-            >
-              Pecah tugas
-            </button>
-          )}
+        <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-line pt-3.5">
           {onMove && (
             <button
               type="button"
               onClick={onMove}
-              className="inline-flex min-h-[34px] items-center rounded-full bg-card px-3 text-[11.5px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--line-strong)] transition-colors duration-200 hover:shadow-[inset_0_0_0_1px_var(--ink)] max-sm:min-h-[44px]"
+              className="inline-flex min-h-[34px] cursor-pointer items-center rounded-full bg-accent-strong px-4 text-[12px] font-semibold text-accent-ink transition-colors duration-200 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] max-sm:min-h-[44px]"
             >
-              Pindahkan
+              Ubah penanggung jawab
             </button>
           )}
-          {onLock && (
-            <button
-              type="button"
-              onClick={onLock}
-              className="inline-flex min-h-[34px] items-center rounded-full bg-card px-3 text-[11.5px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--line-strong)] transition-colors duration-200 hover:shadow-[inset_0_0_0_1px_var(--ink)] max-sm:min-h-[44px]"
+
+          {(canAccept || onLock || onSplit) && (
+            /*
+             * T-3.03: `<details>` is kept as the trigger because it is the
+             * native disclosure that already works without JS, but the PANEL is
+             * no longer its child. Two ancestors make an in-card absolute panel
+             * impossible to raise:
+             *
+             *  - `.surface-card` is `position: relative` with a backdrop-filter,
+             *    so the card is a stacking context: a `z-index` inside it can
+             *    never climb above the NEXT card, which is its sibling.
+             *  - `document.body` is `overflow-x: clip`, which is still a scroll
+             *    container, so it clips fixed-position descendants too.
+             *
+             * So the panel is portalled to `document.body` and positioned
+             * `fixed` from the trigger's own rect: it escapes both the card's
+             * stacking context and the body clip, and being `fixed` it never
+             * changes any card's size or position. Coordinates are measured on
+             * open and on resize/scroll, never during render.
+             */
+            <details
+              ref={menuDetailsRef}
+              className="group"
+              open={menuOpen}
+              onToggle={(e) => {
+                const details = e.currentTarget as HTMLDetailsElement;
+                /*
+                 * Assign the property back to the ELEMENT. React reapplies its
+                 * own `open` value after this handler, so without this line a
+                 * menu closed by Escape/outside-click/choice would stay open in
+                 * the DOM and the native toggle could never fire again.
+                 */
+                details.open = details.open;
+                setMenuOpen(details.open);
+              }}
             >
-              Kunci
-            </button>
+              <summary
+                ref={menuTriggerRef}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                className="inline-flex min-h-[34px] cursor-pointer list-none items-center rounded-full border border-line px-3 text-[12px] font-medium text-ink transition-colors duration-200 hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] max-sm:min-h-[44px]"
+              >
+                Tindakan lainnya
+                <span aria-hidden="true" className="ml-1.5 transition-transform duration-200 group-open:rotate-180">↓</span>
+              </summary>
+              {menuOpen &&
+                createPortal(
+                  <div
+                    ref={menuPanelRef}
+                    role="menu"
+                    aria-label="Tindakan lainnya"
+                    data-testid="task-card-menu"
+                    style={{ top: menuPos.top, left: menuPos.left }}
+                    className="fixed z-50 flex w-44 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border border-line bg-card shadow-lg"
+                  >
+                    {canAccept && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onAccept?.();
+                        }}
+                        className="px-3 py-2 text-left text-[12px] hover:bg-mist"
+                      >
+                        Terima rekomendasi
+                      </button>
+                    )}
+                    {onSplit && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onSplit();
+                        }}
+                        className="px-3 py-2 text-left text-[12px] hover:bg-mist"
+                      >
+                        Pecah tugas
+                      </button>
+                    )}
+                    {onLock && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onLock();
+                        }}
+                        className="px-3 py-2 text-left text-[12px] hover:bg-mist"
+                      >
+                        Kunci tugas
+                      </button>
+                    )}
+                  </div>,
+                  document.body,
+                )}
+            </details>
           )}
         </div>
       )}
 
-      {children}
+      {/* E. DETAIL TAMBAHAN (Collapsible) */}
+      <details className="mt-3 group border-t border-line/60 pt-1">
+        <summary className="flex min-h-[32px] cursor-pointer list-none items-center justify-between px-1 text-[11.5px] font-medium text-muted hover:text-ink">
+          <span>Detail perhitungan dan alternatif</span>
+          <span aria-hidden="true" className="font-mono text-[10px] group-open:rotate-180">▼</span>
+        </summary>
+        <div className="space-y-4 pb-2 pt-3">
+          {isAllocated && (
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[11px] font-medium uppercase text-muted">Skor kecocokan</span>
+                <span className="font-mono text-[13px] font-bold text-ink">
+                  {Math.round((ownerScore ?? 0) * 100)}%
+                </span>
+              </div>
+              {/*
+                The caller's sentence already opens with "Direkomendasikan kepada
+                <nama>", the same words as the label above it. Stripping that
+                prefix here keeps one statement of the recommendation on screen
+                instead of two, without editing the engine-facing sentence.
+              */}
+              {reasonBody && (
+                <p className="rounded-md bg-mist p-2 text-[11.5px] leading-relaxed text-ink">
+                  {reasonBody}
+                </p>
+              )}
+              {children}
+            </div>
+          )}
+
+          <div className="space-y-1.5 pt-1">
+            <span className="text-[11px] font-medium uppercase text-muted">Alternatif</span>
+            {alternativeName ? (
+              <p className="flex items-baseline justify-between gap-2 text-[12px] text-ink">
+                <span>{alternativeName}</span>
+                <span className="font-mono text-muted">{Math.round((alternativeScore ?? 0) * 100)}%</span>
+              </p>
+            ) : (
+              <p className="text-[12px] text-muted">Belum ada alternatif yang memenuhi aturan</p>
+            )}
+          </div>
+
+          <div className="border-t border-line/40 pt-3 text-[11px] leading-relaxed text-muted">
+            <p>
+              Batas beban {capHours.toFixed(2)} jam · beban ideal {idealLoad.toFixed(2)} jam · R2
+            </p>
+          </div>
+        </div>
+      </details>
     </article>
   );
 }

@@ -84,7 +84,13 @@ describe.skipIf(!hasKey)('LIVE: Gemini model availability', () => {
 
     const parsed = JSON.parse(response.text ?? '{}');
     expect(parsed.ok).toBe(true);
-  });
+    // Measured on the free tier: the same one-line request took 1.7 s, 33 s and
+    // 94 s across three consecutive calls. Vitest's 5 s default therefore failed
+    // this probe on latency alone and read as "the model is broken" when it had
+    // already answered correctly. The explicit budget matches the other live
+    // suites in this directory (30–40 s) and keeps the failure meaningful:
+    // a 2xx response is still required.
+  }, 120_000);
 });
 
 describe('Gemini model configuration', () => {

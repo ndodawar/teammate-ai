@@ -5,38 +5,38 @@
     "scenarios": 20,
     "skillCoverage": {
       "min": 0,
-      "median": 1,
+      "median": 0,
       "max": 1,
-      "mean": 0.8083333333333332
+      "mean": 0.3333333333333333
     },
     "loadStdDev": {
       "min": 0,
-      "median": 4,
-      "max": 14.1421,
-      "mean": 5.61604
+      "median": 0,
+      "max": 7,
+      "mean": 1.7077849999999999
     },
     "maxDeviationFromIdeal": {
       "min": 0,
-      "median": 4,
-      "max": 20,
-      "mean": 6.833330000000001
+      "median": 4.833349999999999,
+      "max": 13,
+      "mean": 5.7333300000000005
     },
     "overR2Count": {
       "min": 0,
-      "median": 1,
+      "median": 0,
       "max": 1,
-      "mean": 0.9
+      "mean": 0.1
     },
     "r1ViolationsTotal": 0,
-    "r2FinalViolationsTotal": 24,
-    "r3ViolationsTotal": 1,
+    "r2FinalViolationsTotal": 2,
+    "r3ViolationsTotal": 0,
     "fit": {
-      "min": 0.25,
-      "median": 0.65,
-      "max": 1,
-      "mean": 0.6454150000000001
+      "min": 0,
+      "median": 0,
+      "max": 0.7333,
+      "mean": 0.22833
     },
-    "manualChangesTotal": 1
+    "manualChangesTotal": 18
   },
   {
     "method": "random",

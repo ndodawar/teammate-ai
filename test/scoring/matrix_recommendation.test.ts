@@ -194,7 +194,7 @@ describe('T-3.XX R2: the 1.25 x ideal cap is enforced', () => {
   });
 });
 
-describe('T-3.XX R3: fallback when nobody reaches skill level 3', () => {
+describe('T-3.XX R3: nobody reaches skill level 3 (T-1.01: no fallback)', () => {
   it('hasQualifiedMember is false when every required skill is below 3', () => {
     const t = task({ id: 't', required_skills: ['pengujian'] });
     const members = [member({ id: 'a', skills: { pengujian: 2 } }), member({ id: 'b', skills: {} })];
@@ -214,7 +214,7 @@ describe('T-3.XX R3: fallback when nobody reaches skill level 3', () => {
     expect(checkR3(t, members).map((m) => m.id)).toEqual(['a']);
   });
 
-  it('still recommends the best member with a warning, and marks them ineligible', () => {
+  it('gives no owner and warns when nobody reaches skill level 3 (T-1.01)', () => {
     const members = [
       member({ id: 'low', capacity: 20, skills: { pengujian: 2 } }),
       member({ id: 'lower', capacity: 20, skills: { pengujian: 1 } }),
@@ -228,10 +228,11 @@ describe('T-3.XX R3: fallback when nobody reaches skill level 3', () => {
     const res = globalAssign(tasks, members, [], { cosineMap: flatCosine(tasks, members) });
 
     const assignment = res.assignments.find((a) => a.taskId === 't')!;
-    // PRD R3: a best-effort suggestion is still shown.
-    expect(assignment.primaryMemberId).toBe('low');
-    // But it is NOT a valid R3 candidate.
+    // T-1.01: a member below the level-3 minimum is never recommended.
+    expect(assignment.primaryMemberId).toBe('');
+    expect(assignment.alternativeMemberId).toBeUndefined();
     expect(assignment.scores.low.isEligible).toBe(false);
+    expect(assignment.scores.lower.isEligible).toBe(false);
     expect(res.warnings.some((w) => w.code === 'r3_no_candidate')).toBe(true);
   });
 });

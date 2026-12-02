@@ -99,11 +99,10 @@ export function globalAssign(
      * berlevel 3 atau lebih, hanya anggota tersebut yang menjadi kandidat" —
      * .some(), the literal PRD rule, user-confirmed for T-6.09.
      *
-     * When NOBODY qualifies, checkR3 still returns the whole roster so a
-     * best-effort recommendation can be produced with a warning. That fallback
-     * pool is not a qualification, so `r3Satisfied` records which case we are
-     * in and eligibility is withheld in the fallback case: the row must not
-     * present an unqualified member as a normal candidate.
+     * T-1.01: when NOBODY qualifies the pool is empty, and there is no
+     * best-effort fallback any more — a member who fails R3 is never presented
+     * as a candidate and never becomes an owner. The task is left unassigned
+     * with the `r3_no_candidate` warning below, which says why.
      */
     const eligiblePool = checkR3(task, members);
     const r3Satisfied = hasQualifiedMember(task, members);
@@ -114,8 +113,8 @@ export function globalAssign(
         taskId: task.id,
         message:
           `Tidak ada anggota dengan skill wajib (${task.required_skills.join(', ')}) ` +
-          `pada level minimal 3. Rekomendasi terbaik tetap ditampilkan, tetapi ` +
-          `tidak ada kandidat yang memenuhi R3.`,
+          `pada level minimal 3. Belum ada anggota yang memenuhi kemampuan minimum, ` +
+          `sehingga tugas ini tidak memiliki penanggung jawab.`,
       });
     }
 
@@ -144,9 +143,8 @@ export function globalAssign(
       const passesR1 = checkR1(member);
       const passesR2 = checkR2(member, task, currentLoad, idealLoad);
       const inR3Pool = eligiblePool.some(em => em.id === member.id);
-      // If R3 has no qualified member at all, nobody is presented as a valid
-      // candidate; the task still gets a best-effort owner plus a warning.
-      const isEligible = passesR1 && passesR2 && inR3Pool && r3Satisfied;
+      // T-1.01: a member outside the R3 pool is never eligible, in either case.
+      const isEligible = passesR1 && passesR2 && inR3Pool;
 
       const memberWarnings: string[] = [];
       if (!passesR1) {
@@ -159,10 +157,8 @@ export function globalAssign(
           `${(idealLoad * WORKLOAD_CAP_MULTIPLIER).toFixed(2)} jam (1,25 × beban ideal).`
         );
       }
-      // A member is only withheld for R3 when the rule is actually satisfied by
-      // someone else; in the no-candidate fallback the task-level warning says it
-      // once instead of repeating it on every cell.
-      if (!inR3Pool || !r3Satisfied) {
+      // A member outside the R3 pool is told why they are not a candidate.
+      if (!inR3Pool) {
         memberWarnings.push(
           `R3: tidak ada skill wajib pada level minimal 3 (${task.required_skills.join(', ')}).`
         );
@@ -188,69 +184,53 @@ export function globalAssign(
         memberLoads[primaryMemberId] = (memberLoads[primaryMemberId] || 0) + task.estimated_hours;
       } else {
         /*
-         * T-6.09. Two very different situations end up here, and the PRD treats
-         * them differently:
+         * T-6.09 / T-1.01. Two situations end up here and both leave the task
+         * UNASSIGNED, with a warning that names the rule that blocked it:
          *
-         *  (a) R3 has no qualified member. PRD 8.2 R3: "sistem tetap memberikan
-         *      rekomendasi terbaik dengan peringatan bahwa tidak ada kandidat
-         *      yang cocok". So we DO recommend the best member who clears R1 and
-         *      R2 — but that member stays marked ineligible and the
-         *      `r3_no_candidate` warning (emitted above) says why.
+         *  (a) R3 has no qualified member (T-1.01): a member below the minimum
+         *      skill is never recommended. Formerly the best member clearing R1
+         *      and R2 was suggested here as a "best effort"; that is exactly the
+         *      unqualified candidate T-1.01 removes.
          *
          *  (b) R2 has no candidate: everyone who could do the task would exceed
-         *      1.25 x ideal load. Decision A: the task is left UNASSIGNED. The
-         *      old code picked `absoluteBest` here — the member with the best
-         *      component sum among those that had just FAILED R2 — which is
-         *      exactly how a 5-hour load against a 3.125-hour cap appeared as a
-         *      normal primary owner. R4 still holds: zero owners is not more
-         *      than one.
+         *      1.25 x ideal load. Decision A: the task stays unassigned. R4 still
+         *      holds: zero owners is not more than one.
          */
-        const r1Pool = Object.values(scores).filter(c => checkR1(members.find(m => m.id === c.memberId)!));
-        const r2Pool = r1Pool
-          .filter(c => checkR2(members.find(m => m.id === c.memberId)!, task, memberLoads[c.memberId] || 0, idealLoad))
-          .sort((a, b) => b.breakdown.total - a.breakdown.total);
+        primaryMemberId = '';
 
-        if (!r3Satisfied && r2Pool.length > 0) {
-          // (a) best-effort recommendation with a warning; never silent.
-          primaryMemberId = r2Pool[0].memberId;
-          memberLoads[primaryMemberId] = (memberLoads[primaryMemberId] || 0) + task.estimated_hours;
-        } else {
-          // (b) unassigned, with a warning that explains which cap blocked it.
-          primaryMemberId = '';
-
-          const everyR1Blocked = members.every(m => !checkR1(m));
-          if (!everyR1Blocked) {
-            const capHours = idealLoad * WORKLOAD_CAP_MULTIPLIER;
-            // A task heavier than the cap can never be placed, however idle the
-            // roster is; saying "no candidate" alone would send the user looking
-            // for a free member who does not exist.
-            const exceedsCapAlone = task.estimated_hours > capHours;
+        const everyR1Blocked = members.every(m => !checkR1(m));
+        if (!everyR1Blocked) {
+          const capHours = idealLoad * WORKLOAD_CAP_MULTIPLIER;
+          // A task heavier than the cap can never be placed, however idle the
+          // roster is; saying "no candidate" alone would send the user looking
+          // for a free member who does not exist.
+          const exceedsCapAlone = task.estimated_hours > capHours;
+          /*
+           * T-1.01: R3 is reported whenever the R3 pool itself is empty, so the
+           * user is told "belum ada anggota yang memenuhi kemampuan minimum"
+           * rather than an R2 sentence about a cap that does not apply. The
+           * task-level warning was already pushed above in that case, so it is
+           * not repeated here.
+           */
+          if (r3Satisfied) {
             warnings.push({
-              code: r1Pool.length > 0 ? 'r2_no_candidate' : 'r3_no_candidate',
+              code: 'r2_no_candidate',
               taskId: task.id,
-              message:
-                r1Pool.length > 0
-                  ? exceedsCapAlone
-                    ? `Tugas "${task.title}" belum memiliki penanggung jawab: estimasi ` +
-                      `${task.estimated_hours} jam melebihi batas R2 ${capHours.toFixed(2)} jam ` +
-                      `(1,25 × beban ideal ${idealLoad.toFixed(2)} jam), sehingga tidak ada ` +
-                      `anggota yang dapat menerimanya.`
-                    : `Tugas "${task.title}" belum memiliki penanggung jawab: tidak ada ` +
-                      `kandidat yang memenuhi batas beban R2 ` +
-                      `${capHours.toFixed(2)} jam ` +
-                      `(1,25 × beban ideal ${idealLoad.toFixed(2)} jam).`
-                  : `Tugas "${task.title}" belum memiliki penanggung jawab: tidak ada ` +
-                    `anggota dengan skill wajib (${task.required_skills.join(', ')}) ` +
-                    `pada level minimal 3 (R3), dan tidak ada kandidat lain yang memenuhi syarat.`,
-              detail:
-                r1Pool.length > 0
-                  ? {
-                      taskHours: task.estimated_hours,
-                      idealLoad,
-                      capHours,
-                      exceedsCapAlone,
-                    }
-                  : undefined,
+              message: exceedsCapAlone
+                ? `Tugas "${task.title}" belum memiliki penanggung jawab: estimasi ` +
+                  `${task.estimated_hours} jam melebihi batas R2 ${capHours.toFixed(2)} jam ` +
+                  `(1,25 × beban ideal ${idealLoad.toFixed(2)} jam), sehingga tidak ada ` +
+                  `anggota yang dapat menerimanya.`
+                : `Tugas "${task.title}" belum memiliki penanggung jawab: tidak ada ` +
+                  `kandidat yang memenuhi batas beban R2 ` +
+                  `${capHours.toFixed(2)} jam ` +
+                  `(1,25 × beban ideal ${idealLoad.toFixed(2)} jam).`,
+              detail: {
+                taskHours: task.estimated_hours,
+                idealLoad,
+                capHours,
+                exceedsCapAlone,
+              },
             });
           }
         }

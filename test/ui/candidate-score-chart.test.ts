@@ -134,7 +134,7 @@ describe('T-3.XX candidate score chart', () => {
     // The single bar is scaled to the full track, but the printed total stays
     // the engine's real 14%, so no reader is told this candidate scored 100%.
     expect(html).toContain('width:100%');
-    expect(html).toMatch(/>14<span/);
+    expect(html).toMatch(/>14%/);
     expect(html).toMatch(/Skor total 14 persen/);
   });
 
@@ -150,6 +150,6 @@ describe('T-3.XX candidate score chart', () => {
       row({ memberId: 'm2', name: 'Sari' }),
       row({ memberId: 'm3', name: 'Tono' }),
     ]);
-    expect(html.match(/data-testid="chart-row-/g)).toHaveLength(3);
+    expect(html.match(/data-testid="rank-row-/g)).toHaveLength(3);
   });
 });

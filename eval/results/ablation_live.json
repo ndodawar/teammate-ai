@@ -1,0 +1,459 @@
+{
+  "note": "Ablation LIVE dengan embedding Gemini nyata (bukan proxy). Dibandingkan dengan input identik: A = isFallback:false + DEFAULT_WEIGHTS + cosine asli; B = isFallback:true + FALLBACK_WEIGHTS.",
+  "models": {
+    "embed": "gemini-embedding-001"
+  },
+  "summary": {
+    "scenarios": 20,
+    "totalTasks": 35,
+    "totalEmbeddedPairs": 93,
+    "totalFailedPairs": 0,
+    "meanMovedOwners": 0.15,
+    "meanCoverageDelta": 0,
+    "meanStdDevDelta": 0,
+    "meanFitDelta": 0,
+    "scenariosWithAnyChange": 1
+  },
+  "rows": [
+    {
+      "scenarioId": "S01",
+      "tasks": 3,
+      "embeddedPairs": 9,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 1,
+        "noK": 1,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 0.9428,
+        "noK": 0.9428,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0.7333,
+        "noK": 0.7333,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S02",
+      "tasks": 3,
+      "embeddedPairs": 9,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0.3333333333333333,
+        "noK": 0.3333333333333333,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 4.714,
+        "noK": 4.714,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0.3333,
+        "noK": 0.3333,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S03",
+      "tasks": 2,
+      "embeddedPairs": 6,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0.5,
+        "noK": 0.5,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 1.8856,
+        "noK": 1.8856,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0.325,
+        "noK": 0.325,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S04",
+      "tasks": 2,
+      "embeddedPairs": 6,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S05",
+      "tasks": 1,
+      "embeddedPairs": 3,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S06",
+      "tasks": 1,
+      "embeddedPairs": 2,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S07",
+      "tasks": 1,
+      "embeddedPairs": 2,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S08",
+      "tasks": 1,
+      "embeddedPairs": 2,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S09",
+      "tasks": 1,
+      "embeddedPairs": 2,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 1,
+        "noK": 1,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 3,
+        "noK": 3,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0.55,
+        "noK": 0.55,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S10",
+      "tasks": 1,
+      "embeddedPairs": 3,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S11",
+      "tasks": 1,
+      "embeddedPairs": 2,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S12",
+      "tasks": 3,
+      "embeddedPairs": 6,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0.3333333333333333,
+        "noK": 0.3333333333333333,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 5,
+        "noK": 5,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0.25,
+        "noK": 0.25,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S13",
+      "tasks": 2,
+      "embeddedPairs": 4,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 1,
+        "noK": 1,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0.7,
+        "noK": 0.7,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S14",
+      "tasks": 3,
+      "embeddedPairs": 9,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0.6666666666666666,
+        "noK": 0.6666666666666666,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 3.3993,
+        "noK": 3.3993,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0.4333,
+        "noK": 0.4333,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S15",
+      "tasks": 1,
+      "embeddedPairs": 2,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S16",
+      "tasks": 1,
+      "embeddedPairs": 2,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S17",
+      "tasks": 1,
+      "embeddedPairs": 2,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S18",
+      "tasks": 2,
+      "embeddedPairs": 4,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0.5,
+        "noK": 0.5,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 7,
+        "noK": 7,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0.375,
+        "noK": 0.375,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S19",
+      "tasks": 1,
+      "embeddedPairs": 2,
+      "failedPairs": 0,
+      "movedOwners": 0,
+      "coverage": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0,
+        "noK": 0,
+        "delta": 0
+      }
+    },
+    {
+      "scenarioId": "S20",
+      "tasks": 4,
+      "embeddedPairs": 16,
+      "failedPairs": 0,
+      "movedOwners": 3,
+      "coverage": {
+        "withK": 0.75,
+        "noK": 0.75,
+        "delta": 0
+      },
+      "stdDev": {
+        "withK": 2.3452,
+        "noK": 2.3452,
+        "delta": 0
+      },
+      "fit": {
+        "withK": 0.4875,
+        "noK": 0.4875,
+        "delta": 0
+      }
+    }
+  ]
+}

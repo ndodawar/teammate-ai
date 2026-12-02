@@ -1,12 +1,20 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePrefersReducedMotion } from '@/lib/motion/use-reduced-motion';
-import { memberProfileSchema } from '@/lib/validation';
 import { DURATION, EASE } from '@/lib/motion/tokens';
+import {
+  SAVE_SUCCESS_DWELL_MS,
+  normalizeProfile,
+  responseMatchesPayload,
+  validateProfile,
+  type SkillItem,
+} from '@/lib/profile/save-profile';
 import { WorkspaceShell } from '@/components/ui/workspace-shell';
+import { ShareProjectLink } from '@/components/ui/share-project-link';
 import { RevealGroup, RevealItem } from '@/components/motion/reveal';
 import {
   Button,
@@ -16,12 +24,6 @@ import {
   Panel,
   SectionMark,
 } from '@/components/ui/primitives';
-
-interface SkillItem {
-  skill_name: string;
-  skill_level: number;
-  interest_level: number;
-}
 
 /*
  * Route `/p/[code]/members/[id]` — member profile (FR-03). Same validation,
@@ -52,6 +54,32 @@ export default function MemberProfileClient({ code, id }: { code: string; id: st
   const [skillWarnings, setSkillWarnings] = useState<string[]>([]);
   const reduced = usePrefersReducedMotion();
 
+  const router = useRouter();
+
+  /*
+   * T-6.08 — the in-flight guard.
+   *
+   * `disabled={submitting}` is a UX signal, not a lock: React only re-renders
+   * after the event handler yields, so pressing Enter while the request is in
+   * flight (or double-clicking before the first render lands) could run
+   * `handleSubmit` a second time and issue a second PUT. A ref is checked and
+   * set synchronously, which is the property a state variable does not have.
+   */
+  const submittingRef = useRef(false);
+
+  /*
+   * The navigation timer. Kept in a ref for two reasons: a second save must not
+   * schedule a second navigation, and unmounting before the dwell elapses must
+   * cancel it, not fire it against a page that no longer exists.
+   */
+  const navigateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (navigateTimer.current) clearTimeout(navigateTimer.current);
+    };
+  }, []);
+
   useEffect(() => {
     async function loadProfile() {
       try {
@@ -67,18 +95,11 @@ export default function MemberProfileClient({ code, id }: { code: string; id: st
           return;
         }
 
-        setName(json.name || '');
-        setNote(json.note || '');
-        setCapacity(json.capacity ?? 40);
-        setSkills(
-          Array.isArray(json.skills)
-            ? json.skills.map((s: SkillItem) => ({
-                skill_name: s.skill_name || '',
-                skill_level: Number(s.skill_level) || 3,
-                interest_level: Number(s.interest_level) || 3,
-              }))
-            : []
-        );
+        const loaded = normalizeProfile(json);
+        setName(loaded.name);
+        setNote(loaded.note);
+        setCapacity(loaded.capacity);
+        setSkills(loaded.skills);
       } catch {
         setFetchError('Terjadi kesalahan jaringan saat memuat data.');
       } finally {
@@ -109,48 +130,25 @@ export default function MemberProfileClient({ code, id }: { code: string; id: st
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+
+    /*
+     * The guard comes before anything else, including the state resets: a
+     * repeated submit must not even clear the success banner that the first,
+     * still-running save is about to show.
+     */
+    if (submittingRef.current) return;
+
     setSubmitError(null);
     setSuccessMessage(null);
     setSkillWarnings([]);
 
-    const capacityNum = Number(capacity);
-    const trimmedNote = note.trim();
-    const normalizedNote = trimmedNote === '' ? null : trimmedNote;
-
-    const payload = {
-      name: name.trim(),
-      note: normalizedNote,
-      capacity: capacityNum,
-      skills: skills.map((s) => ({
-        skill_name: s.skill_name.trim(),
-        skill_level: Number(s.skill_level),
-        interest_level: Number(s.interest_level),
-      })),
-    };
-
-    const parsed = memberProfileSchema.safeParse(payload);
-    if (!parsed.success) {
-      const formatted = parsed.error.format();
-      if (formatted.name?._errors.length) {
-        setSubmitError(`Nama: ${formatted.name._errors.join(', ')}`);
-        return;
-      }
-      if (formatted.capacity?._errors.length) {
-        setSubmitError('Kapasitas waktu harus berupa angka bulat positif.');
-        return;
-      }
-      if (formatted.note?._errors.length) {
-        setSubmitError('Catatan maksimal 300 karakter.');
-        return;
-      }
-      if (formatted.skills?._errors.length) {
-        setSubmitError('Pastikan seluruh nama keterampilan terisi dengan benar.');
-        return;
-      }
-      setSubmitError('Data profil anggota tidak valid. Periksa kembali isian Anda.');
+    const checked = validateProfile({ name, note, capacity, skills });
+    if (!checked.ok) {
+      setSubmitError(checked.message);
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const res = await fetch(
@@ -158,33 +156,63 @@ export default function MemberProfileClient({ code, id }: { code: string; id: st
         {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(parsed.data),
+          body: JSON.stringify(checked.payload),
         }
       );
 
       const json = await res.json();
       if (!res.ok) {
+        // No navigation on failure: the form keeps every value the user typed,
+        // so the retry is a second press of the same button.
         setSubmitError(json.error || 'Gagal memperbarui profil anggota.');
         return;
       }
 
-      setSuccessMessage('Profil anggota berhasil diperbarui.');
-      setSkillWarnings(Array.isArray(json.warnings) ? json.warnings : []);
-      setName(json.name || '');
-      setNote(json.note || '');
-      setCapacity(json.capacity ?? 40);
-      setSkills(
-        Array.isArray(json.skills)
-          ? json.skills.map((s: SkillItem) => ({
-              skill_name: s.skill_name || '',
-              skill_level: Number(s.skill_level) || 3,
-              interest_level: Number(s.interest_level) || 3,
-            }))
-          : []
-      );
+      /*
+       * T-6.08: a 200 is not proof the profile was saved. The response must echo
+       * the name, capacity, note and *the ordered skills* that were sent. If it
+       * does not, the screen must say so and stay put — navigating away would
+       * hide the discrepancy behind a green banner.
+       */
+      if (!responseMatchesPayload(checked.payload, json)) {
+        setSubmitError(
+          'Server tidak mengonfirmasi data yang tersimpan. Muat ulang halaman untuk memeriksa, lalu simpan kembali.'
+        );
+        return;
+      }
+
+      // Show the server's own version of the profile, not our optimistic copy.
+      const saved = normalizeProfile(json);
+      setName(saved.name);
+      setNote(saved.note);
+      setCapacity(saved.capacity);
+      setSkills(saved.skills);
+
+      const warnings = Array.isArray(json.warnings) ? json.warnings : [];
+      setSkillWarnings(warnings);
+      setSuccessMessage('Profil anggota berhasil disimpan. Kembali ke daftar anggota…');
+
+      /*
+       * The callback the audit found missing.
+       *
+       * The roster is the page this screen is a child of, and it is rendered by
+       * `members-client.tsx`, which refetches whenever it is shown — so the
+       * return trip is also the data refresh. `router.push` (not `replace`):
+       * "kembali ke daftar" is a forward move in the workspace, and the browser's
+       * Back button should return to the profile that was just edited.
+       *
+       * Delayed by `SAVE_SUCCESS_DWELL_MS` so the confirmation is actually read;
+       * `router.refresh()` revalidates the roster's server data before the
+       * client navigates, so a cached render cannot show stale rows.
+       */
+      navigateTimer.current = setTimeout(() => {
+        router.refresh();
+        router.push(`/p/${encodeURIComponent(code)}/members`);
+      }, SAVE_SUCCESS_DWELL_MS);
     } catch {
       setSubmitError('Terjadi kesalahan jaringan. Periksa koneksi Anda.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -197,7 +225,7 @@ export default function MemberProfileClient({ code, id }: { code: string; id: st
             <div className="h-3 w-24 animate-pulse rounded bg-line" />
             <div className="h-8 w-56 animate-pulse rounded bg-line" />
           </div>
-          <p className="mt-4 font-mono text-[11.5px] text-fog">Memuat profil anggota…</p>
+          <p className="mt-4 font-mono text-[11.5px] text-quiet">Memuat profil anggota…</p>
         </main>
       </WorkspaceShell>
     );
@@ -225,13 +253,18 @@ export default function MemberProfileClient({ code, id }: { code: string; id: st
     <WorkspaceShell
       code={code}
       actions={
-        <ButtonLink
-          href={`/p/${encodeURIComponent(code)}/members`}
-          variant="outline"
-          size="sm"
-        >
-          ← Daftar anggota
-        </ButtonLink>
+        <>
+          {/* T-6.07 / FR-01: a member who opened the link to fill in their
+              profile may need to pass it on to someone who has not joined yet. */}
+          <ShareProjectLink code={code} />
+          <ButtonLink
+            href={`/p/${encodeURIComponent(code)}/members`}
+            variant="outline"
+            size="sm"
+          >
+            ← Daftar anggota
+          </ButtonLink>
+        </>
       }
     >
       <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-10 sm:px-8 sm:py-14">
@@ -389,7 +422,7 @@ export default function MemberProfileClient({ code, id }: { code: string; id: st
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
                       <span
                         aria-hidden="true"
-                        className="mt-2.5 hidden font-mono text-[11px] tabular-nums text-fog sm:block"
+                        className="mt-2.5 hidden font-mono text-[11px] tabular-nums text-quiet sm:block"
                         data-numeric
                       >
                         {String(index + 1).padStart(2, '0')}
@@ -487,8 +520,28 @@ export default function MemberProfileClient({ code, id }: { code: string; id: st
             >
               Batal
             </Link>
-            <Button type="submit" variant="accent" disabled={submitting} className="px-5">
-              {submitting ? 'Menyimpan…' : 'Simpan profil'}
+            <Button
+              type="submit"
+              variant="accent"
+              disabled={submitting}
+              className="px-5"
+              /* The screen is authoritative about the in-flight state for assistive
+                 tech too, not just visually: `aria-busy` announces that a save is
+                 running, and the disabled attribute prevents the pointer path while
+                 `submittingRef` prevents the keyboard one. */
+              aria-busy={submitting}
+            >
+              {submitting ? (
+                <span className="inline-flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
+                  />
+                  Menyimpan…
+                </span>
+              ) : (
+                'Simpan profil'
+              )}
             </Button>
           </div>
         </form>
